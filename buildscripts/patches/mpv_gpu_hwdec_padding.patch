@@ -1,0 +1,142 @@
+diff --git a/video/out/gpu/video.c b/video/out/gpu/video.c
+index 6122e51422..319d95714b 100644
+--- a/video/out/gpu/video.c
++++ b/video/out/gpu/video.c
+@@ -56,7 +56,7 @@ struct vertex_pt {
+ 
+ struct texplane {
+     struct ra_tex *tex;
+-    int w, h;
++    int w, h; // logical plane size, tex can be larger (padded hwdec surfaces)
+     bool flipped;
+ };
+ 
+@@ -95,6 +95,10 @@ struct image {
+     int w, h; // logical size (after transformation)
+     struct gl_transform transform; // rendering transformation
+     int padding; // number of leading padding components (e.g. 2 = rg is padding)
++    // Texels of tex (before transformation) that hold image data. tex can be
++    // larger, e.g. hwdec surfaces padded to the macroblock size, in which case
++    // the rest is undefined. 0 if unknown, i.e. all of tex is image data.
++    int valid_w, valid_h;
+ };
+ 
+ // A named image, for user scripting purposes
+@@ -904,6 +908,8 @@ static void pass_get_images(struct gl_video *p, struct video_image *vimg,
+             .w = t->w,
+             .h = t->h,
+             .padding = padding,
++            .valid_w = t->w,
++            .valid_h = t->h,
+         };
+ 
+         for (int i = 0; i < 4; i++)
+@@ -1281,8 +1287,15 @@ static void dispatch_compute(struct gl_video *p, int w, int h,
+         if (!s->tex)
+             continue;
+ 
+-        PRELUDE("#define texmap%d(id) (texture_rot%d * outcoord(id) + "
+-               "pixel_size%d * texture_off%d)\n", n, n, n, n);
++        // Same mapping as render_pass_quad(): scale to the image size, apply
++        // the transformation to get texels, then normalize. The image does not
++        // have to cover the whole texture (e.g. padded hwdec surfaces), and the
++        // scaling must happen before the transformation for rotated images.
++        char *image_size = mp_tprintf(32, "image_size%d", n);
++        gl_sc_uniform_vec2(p->sc, image_size, (float[2]){s->w, s->h});
++        PRELUDE("#define texmap%d(id) (pixel_size%d * (texture_rot%d * "
++                "(image_size%d * outcoord(id)) + texture_off%d))\n",
++                n, n, n, n, n);
+         PRELUDE("#define texcoord%d texmap%d(gl_GlobalInvocationID)\n", n, n);
+     }
+ 
+@@ -1417,6 +1430,34 @@ static const char *get_tex_swizzle(struct image *img)
+     return img->tex->params.format->ordered ? "rgba" : "bgra";
+ }
+ 
++// If img (bound as id) does not cover all of its texture, set the uniform
++// texcoord_max<id> to the largest texture coordinate that can be sampled
++// without filtering in any of the undefined padding, and return true.
++static bool setup_image_clamp(struct gl_video *p, int id, const struct image *img)
++{
++    if (!img->tex || !img->valid_w || !img->valid_h)
++        return false;
++
++    const struct ra_tex_params *par = &img->tex->params;
++    if (img->valid_w >= par->w && img->valid_h >= par->h)
++        return false;
++
++    // Bilinear filtering reaches half a texel past the sample position. An
++    // external texture can be subsampled YUV internally, where only a full
++    // texel keeps the chroma off the padding (like Android's GLConsumer).
++    float inset = par->external_oes ? 1.0f : 0.5f;
++    float pos_max[2] = {
++        img->valid_w < par->w ? img->valid_w - inset : par->w,
++        img->valid_h < par->h ? img->valid_h - inset : par->h,
++    };
++    if (!par->non_normalized) {
++        pos_max[0] /= par->w;
++        pos_max[1] /= par->h;
++    }
++    gl_sc_uniform_vec2(p->sc, mp_tprintf(32, "texcoord_max%d", id), pos_max);
++    return true;
++}
++
+ // Copy a texture to the vec4 color, while increasing offset. Also applies
+ // the texture multiplier to the sampled color
+ static void copy_image(struct gl_video *p, unsigned int *offset, struct image img)
+@@ -1442,8 +1483,14 @@ static void copy_image(struct gl_video *p, unsigned int *offset, struct image im
+         img.multiplier *= 1.0 / (tex_max - 1);
+     }
+ 
+-    GLSLF("color.%s = %f * vec4(texture(texture%d, texcoord%d)).%s;\n",
+-          dst, img.multiplier, id, id, src);
++    if (setup_image_clamp(p, id, &img)) {
++        GLSLF("color.%s = %f * vec4(texture(texture%d, "
++              "min(texcoord%d, texcoord_max%d))).%s;\n",
++              dst, img.multiplier, id, id, id, src);
++    } else {
++        GLSLF("color.%s = %f * vec4(texture(texture%d, texcoord%d)).%s;\n",
++              dst, img.multiplier, id, id, src);
++    }
+ 
+     *offset += count;
+ }
+@@ -1488,8 +1535,13 @@ static void hook_prelude(struct gl_video *p, const char *name, int id,
+     }
+ 
+     // Set up the sampling functions
+-    GLSLHF("#define %s_tex(pos) (%s_mul * vec4(texture(%s_raw, pos)).%s)\n",
+-           name, name, name, crap);
++    if (setup_image_clamp(p, id, &img)) {
++        GLSLHF("#define %s_tex(pos) (%s_mul * vec4(texture(%s_raw, "
++               "min(pos, texcoord_max%d))).%s)\n", name, name, name, id, crap);
++    } else {
++        GLSLHF("#define %s_tex(pos) (%s_mul * vec4(texture(%s_raw, pos)).%s)\n",
++               name, name, name, crap);
++    }
+ 
+     if (p->ra->caps & RA_CAP_GATHER) {
+         GLSLHF("#define %s_gather(pos, c) (%s_mul * vec4("
+@@ -3881,11 +3933,20 @@ static bool pass_upload_image(struct gl_video *p, struct mp_image *mpi, uint64_t
+         pass_record(p, &perf);
+ 
+         if (ok) {
++            // Mappers can return textures larger than the image, e.g. the
++            // AHardwareBuffer of a 1080p MediaCodec frame has 1088 rows. Only
++            // the logical plane size is image data: using the texture size
++            // would treat the padding as part of the picture, which shows it
++            // as a strip of garbage at the bottom/right edge in dumb mode,
++            // moves it into view on rotated/flipped video, and lets scalers
++            // filter it into the edge pixels.
++            struct mp_image layout = {0};
++            mp_image_set_params(&layout, &p->image_params);
+             struct ra_tex **tex = p->hwdec_mapper->tex;
+             for (int n = 0; n < p->plane_count; n++) {
+                 vimg->planes[n] = (struct texplane){
+-                    .w = tex[n]->params.w,
+-                    .h = tex[n]->params.h,
++                    .w = mp_image_plane_w(&layout, n),
++                    .h = mp_image_plane_h(&layout, n),
+                     .tex = tex[n],
+                     .flipped = p->image_params.vflip,
+                 };
