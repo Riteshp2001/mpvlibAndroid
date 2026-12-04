@@ -38,6 +38,7 @@ This library brings the full power of mpv to Android — play any video, generat
 ### 🎨 Video Output
 - Vulkan rendering via libplacebo + shaderc
 - GPU shader cache support
+- Hardware-decoded video in `--vo=gpu` without the decoder's padding (no garbage strip at the bottom edge)
 - Subtitle rendering with libass + HarfBuzz + FriBidi, with fontconfig fallback to the Android system fonts
 - FongMi subtitle font-file selection and em-based sizing for converted subtitles
 - Rounded subtitle background boxes (`--sub-back-radius` with `--sub-border-style=background-box`)

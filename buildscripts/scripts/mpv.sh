@@ -66,6 +66,10 @@ if ! git apply --reverse --check ../../patches/mpv_sub_back_radius.patch 2>/dev/
 	git apply ../../patches/mpv_sub_back_radius.patch
 fi
 
+if ! git apply --reverse --check ../../patches/mpv_gpu_hwdec_padding.patch 2>/dev/null; then
+	git apply ../../patches/mpv_gpu_hwdec_padding.patch
+fi
+
 unset CC CXX # meson wants these unset
 
 check_iconv_files
