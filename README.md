@@ -48,6 +48,7 @@ This library brings the full power of mpv to Android — play any video, generat
 - Kotlin-friendly with StateFlow / Flow support
 - Observe any mpv property reactively
 - Typed property delegates (Int, Long, Float, Double, Boolean, String, Node)
+- Timestamped decoded audio PCM capture (`supportsAudioPcm`, `setAudioPcmCapture`, `readAudioPcm`)
 
 ## Requirements
 

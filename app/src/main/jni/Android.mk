@@ -39,9 +39,10 @@ LOCAL_SRC_FILES := \
 	jni_utils.cpp \
 	property.cpp \
 	event.cpp \
+	audio_pcm.cpp \
 	node.cpp \
 	thumbnail.cpp
-LOCAL_LDLIBS    := -llog -latomic -ljnigraphics
+LOCAL_LDLIBS    := -llog -latomic -ljnigraphics -ldl
 LOCAL_SHARED_LIBRARIES := ffmpeg mpv
 
 include $(BUILD_SHARED_LIBRARY)

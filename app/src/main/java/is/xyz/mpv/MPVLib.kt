@@ -90,6 +90,10 @@ object MPVLib {
     @JvmStatic
     fun setPropertyLong(property: String, value: Long) = setPropertyInt(property, value.toInt())
 
+    external fun supportsAudioPcm(): Boolean
+    external fun setAudioPcmCapture(enabled: Boolean): Int
+    external fun readAudioPcm(buffer: java.nio.ByteBuffer, frame: LongArray): Int
+
     external fun observeProperty(property: String, format: Int): Int
 
     private val observers: MutableList<EventObserver> = ArrayList()
