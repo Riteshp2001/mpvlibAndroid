@@ -70,6 +70,15 @@ if ! git apply --reverse --check ../../patches/mpv_gpu_hwdec_padding.patch 2>/de
 	git apply ../../patches/mpv_gpu_hwdec_padding.patch
 fi
 
+# The crossfade patch changes code the skip silence patch adds, so it only
+# reverts cleanly on its own once both are applied.
+if ! git apply --reverse --check ../../patches/mpv_audio_crossfade.patch 2>/dev/null; then
+	if ! git apply --reverse --check ../../patches/mpv_audio_skip_silence.patch 2>/dev/null; then
+		git apply ../../patches/mpv_audio_skip_silence.patch
+	fi
+	git apply ../../patches/mpv_audio_crossfade.patch
+fi
+
 unset CC CXX # meson wants these unset
 
 check_iconv_files
