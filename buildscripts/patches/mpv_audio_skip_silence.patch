@@ -1,0 +1,693 @@
+diff --git a/DOCS/man/af.rst b/DOCS/man/af.rst
+index 989e406..72328f8 100644
+--- a/DOCS/man/af.rst
++++ b/DOCS/man/af.rst
+@@ -295,3 +295,34 @@ Available filters are:
+     (compressed audio passthrough). This is used automatically if the
+     ``--video-sync=display-adrop`` option is used. Do not use this filter (or
+     the given option); they are extremely low quality.
++
++``skipsilence[=option1:option2:...]``
++    Shortens silence, the way ExoPlayer's skip silence does. Audio is silent
++    while no sample of any channel is louder than ``threshold``. Once silence
++    has lasted ``min-duration``, its first half fades down to the ``floor``
++    volume, ``retention`` of the rest is kept at that volume, and the last half
++    before the sound comes back fades up again. Everything else is dropped, and
++    playback moves ahead in the file by that much. Compressed audio passthrough
++    is left alone.
++
++    ``threshold=<dB>``
++        Level below which audio is silent. (default: -30)
++
++    ``min-duration=<seconds>``
++        How long audio must be silent before it is shortened. (default: 0.1)
++
++    ``retention=<0-1>``
++        Fraction of the silence after ``min-duration`` that is kept.
++        (default: 0.2)
++
++    ``max-keep=<seconds>``
++        Most silence kept of one silent stretch, the fades aside. (default: 2)
++
++    ``floor=<percent>``
++        Volume of the shortened silence. Silence that drops to nothing sounds
++        as if playback stopped. (default: 10)
++
++    .. admonition:: Example
++
++        ``mpv --af=skipsilence=threshold=-40:retention=0 podcast.mp3``
++            Shortens every pause longer than 0.1 seconds to 0.1 seconds.
+diff --git a/audio/filter/af_skipsilence.c b/audio/filter/af_skipsilence.c
+new file mode 100644
+index 0000000..4e3268d
+--- /dev/null
++++ b/audio/filter/af_skipsilence.c
+@@ -0,0 +1,500 @@
++/*
++ * This file is part of mpv.
++ *
++ * mpv is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * mpv is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
++ */
++
++/*
++ * Shortens silence the way ExoPlayer's SilenceSkippingAudioProcessor does.
++ * Audio is silent while no sample of any channel is louder than the threshold.
++ * Once silence has lasted min-duration, its first half fades down to the floor
++ * volume, a retention fraction of what follows is kept at that volume (all
++ * kept silence together at most max-keep), and the half before the sound comes
++ * back fades up again. The rest is dropped. Frames after a cut keep their
++ * timestamps, so playback moves ahead in the file by what was dropped.
++ */
++
++#include <math.h>
++#include <stdint.h>
++#include <string.h>
++
++#include "mpv_talloc.h"
++
++#include "audio/aframe.h"
++#include "audio/format.h"
++#include "common/common.h"
++#include "common/msg.h"
++#include "filters/filter_internal.h"
++#include "filters/user_filters.h"
++#include "options/m_option.h"
++
++struct f_opts {
++    float threshold;
++    float min_duration;
++    float retention;
++    float max_keep;
++    float floor;
++};
++
++struct priv {
++    struct f_opts *opts;
++    struct mp_aframe_pool *pool;
++    double level;               // threshold, as a fraction of full scale
++    double floor;               // gain of shortened silence
++
++    struct mp_aframe *fmt;      // configuration of the current stream
++    bool active;                // PCM this filter can shorten
++    int format;                 // sample format without planarity
++    bool planar;
++    int channels;
++    double rate;                // effective sample rate, for timestamps
++    int half;                   // half of min-duration, in samples
++    int64_t max_keep;           // max-keep, in samples
++
++    struct mp_aframe *in;       // input frame being processed
++    int in_pos;                 // samples of it already processed
++
++    // Silence whose fate depends on what follows it: up to 2 * half samples,
++    // the first of them at ring_pts.
++    struct mp_aframe *ring;
++    int ring_size;
++    double ring_pts;
++
++    bool shortening;            // silence lasted min-duration
++    int64_t kept;               // silence output since the last sound
++
++    struct mp_aframe **out;     // finished frames, oldest first
++    int num_out;
++    bool send_eof;
++    bool failed;
++};
++
++static double get_sample(int format, const void *plane, size_t i)
++{
++    switch (format) {
++    case AF_FORMAT_U8:     return (((const uint8_t *)plane)[i] - 128) / 128.0;
++    case AF_FORMAT_S16:    return ((const int16_t *)plane)[i] / 32768.0;
++    case AF_FORMAT_S32:    return ((const int32_t *)plane)[i] / 2147483648.0;
++    case AF_FORMAT_S64:    return ((const int64_t *)plane)[i] / 9223372036854775808.0;
++    case AF_FORMAT_FLOAT:  return ((const float *)plane)[i];
++    case AF_FORMAT_DOUBLE: return ((const double *)plane)[i];
++    }
++    return 0;
++}
++
++static void set_sample(int format, void *plane, size_t i, double v)
++{
++    switch (format) {
++    case AF_FORMAT_U8:
++        ((uint8_t *)plane)[i] = MPCLAMP(lrint(v * 128 + 128), 0, UINT8_MAX);
++        break;
++    case AF_FORMAT_S16:
++        ((int16_t *)plane)[i] = MPCLAMP(lrint(v * 32768), INT16_MIN, INT16_MAX);
++        break;
++    case AF_FORMAT_S32:
++        ((int32_t *)plane)[i] = MPCLAMP(llrint(v * 2147483648.0), INT32_MIN, INT32_MAX);
++        break;
++    case AF_FORMAT_S64:
++        ((int64_t *)plane)[i] = v >= 1 ? INT64_MAX : v <= -1 ? INT64_MIN
++                              : (int64_t)(v * 9223372036854775808.0);
++        break;
++    case AF_FORMAT_FLOAT:
++        ((float *)plane)[i] = v;
++        break;
++    case AF_FORMAT_DOUBLE:
++        ((double *)plane)[i] = v;
++        break;
++    }
++}
++
++static double pts_after(double pts, int samples, double rate)
++{
++    return pts == MP_NOPTS_VALUE ? MP_NOPTS_VALUE : pts + samples / rate;
++}
++
++static bool is_loud(struct priv *p, uint8_t **planes, int i)
++{
++    for (int c = 0; c < p->channels; c++) {
++        double v = p->planar
++            ? get_sample(p->format, planes[c], i)
++            : get_sample(p->format, planes[0], (size_t)i * p->channels + c);
++        if (fabs(v) > p->level)
++            return true;
++    }
++    return false;
++}
++
++// Scale the samples of f by a gain going linearly from g0 to g1.
++static void ramp(struct priv *p, struct mp_aframe *f, double g0, double g1)
++{
++    uint8_t **planes = mp_aframe_get_data_rw(f);
++    if (!planes) {
++        p->failed = true;
++        return;
++    }
++    int samples = mp_aframe_get_size(f);
++    int values = p->planar ? 1 : p->channels;
++    for (int n = 0; n < mp_aframe_get_planes(f); n++) {
++        for (int i = 0; i < samples; i++) {
++            double gain = g0 + (g1 - g0) * i / samples;
++            for (int c = 0; c < values; c++) {
++                size_t idx = (size_t)i * values + c;
++                set_sample(p->format, planes[n], idx,
++                           get_sample(p->format, planes[n], idx) * gain);
++            }
++        }
++    }
++}
++
++static struct mp_aframe *new_frame(struct priv *p, int samples, double pts)
++{
++    struct mp_aframe *out = mp_aframe_new_ref(p->fmt);
++    if (mp_aframe_pool_allocate(p->pool, out, samples) < 0) {
++        talloc_free(out);
++        p->failed = true;
++        return NULL;
++    }
++    mp_aframe_set_pts(out, pts);
++    return out;
++}
++
++// Output samples [from, to) of the input frame unchanged.
++static void output_input(struct priv *p, int from, int to)
++{
++    struct mp_aframe *out;
++    if (from == 0 && to == mp_aframe_get_size(p->in)) {
++        out = mp_aframe_new_ref(p->in);
++    } else {
++        double pts = pts_after(mp_aframe_get_pts(p->in), from, p->rate);
++        out = new_frame(p, to - from, pts);
++        if (!out)
++            return;
++        if (!mp_aframe_copy_samples(out, 0, p->in, from, to - from)) {
++            talloc_free(out);
++            p->failed = true;
++            return;
++        }
++    }
++    MP_TARRAY_APPEND(p, p->out, p->num_out, out);
++}
++
++// Output count samples of the silence buffer from offset on, with a gain going
++// from g0 to g1.
++static void output_ring(struct priv *p, int offset, int count, double g0,
++                        double g1)
++{
++    if (count <= 0)
++        return;
++    struct mp_aframe *out =
++        new_frame(p, count, pts_after(p->ring_pts, offset, p->rate));
++    if (!out)
++        return;
++    if (!mp_aframe_copy_samples(out, 0, p->ring, offset, count)) {
++        talloc_free(out);
++        p->failed = true;
++        return;
++    }
++    if (g0 != 1 || g1 != 1)
++        ramp(p, out, g0, g1);
++    MP_TARRAY_APPEND(p, p->out, p->num_out, out);
++}
++
++static void ring_push(struct priv *p, int from, int count)
++{
++    if (count <= 0)
++        return;
++    if (!p->ring_size)
++        p->ring_pts = pts_after(mp_aframe_get_pts(p->in), from, p->rate);
++    if (!mp_aframe_copy_samples(p->ring, p->ring_size, p->in, from, count)) {
++        p->failed = true;
++        return;
++    }
++    p->ring_size += count;
++}
++
++static void ring_drop(struct priv *p, int count)
++{
++    if (count <= 0)
++        return;
++    uint8_t **planes = mp_aframe_get_data_rw(p->ring);
++    if (!planes) {
++        p->failed = true;
++        return;
++    }
++    size_t sstride = mp_aframe_get_sstride(p->ring);
++    for (int n = 0; n < mp_aframe_get_planes(p->ring); n++) {
++        memmove(planes[n], planes[n] + count * sstride,
++                (p->ring_size - count) * sstride);
++    }
++    p->ring_size -= count;
++    p->ring_pts = pts_after(p->ring_pts, count, p->rate);
++}
++
++// How much of silence samples to keep, as calculateShortenedSilenceLength()
++// in ExoPlayer.
++static int shortened_length(struct priv *p, int silence)
++{
++    int64_t room = p->max_keep - p->kept - p->half;
++    int64_t keep = llrint(silence * (double)p->opts->retention);
++    return MPCLAMP(keep, 0, MPMAX(room, 0));
++}
++
++// Output what is decided about the buffered silence, as
++// outputShortenedSilenceBuffer() in ExoPlayer: all of it when the sound came
++// back (ends) before it lasted min-duration, else its fade-out, its shortened
++// middle, and once the sound comes back, its fade-in.
++static void shorten(struct priv *p, bool ends)
++{
++    if (p->ring_size < 2 * p->half && !ends)
++        return;
++    if (!p->kept) {
++        if (ends) {
++            output_ring(p, 0, p->ring_size, 1, 1);
++            ring_drop(p, p->ring_size);
++        } else {
++            output_ring(p, 0, p->half, 1, p->floor);
++            ring_drop(p, p->half);
++            p->kept += p->half;
++        }
++    } else if (ends) {
++        // Unlike ExoPlayer, fade in over the silence right before the sound,
++        // so that the cut lies where the volume is lowest.
++        int rest = MPMAX(p->ring_size - p->half, 0);
++        int len = MPMIN(p->half + shortened_length(p, rest), p->ring_size);
++        output_ring(p, p->ring_size - len, len, p->floor, 1);
++        ring_drop(p, p->ring_size);
++    } else {
++        int consumed = p->ring_size - p->half;
++        int len = shortened_length(p, consumed);
++        output_ring(p, 0, len, p->floor, p->floor);
++        ring_drop(p, consumed);
++        p->kept += len;
++    }
++}
++
++// The stream ends, or its format changes.
++static void end_silence(struct priv *p)
++{
++    if (p->ring_size)
++        shorten(p, true);
++    p->shortening = false;
++    p->kept = 0;
++}
++
++static void consume(struct priv *p)
++{
++    int size = mp_aframe_get_size(p->in);
++    uint8_t **planes = mp_aframe_get_data_ro(p->in);
++    int cap = 2 * p->half;
++    while (p->in_pos < size && !p->failed) {
++        int pos = p->in_pos;
++        if (!p->shortening) {
++            // Silence starts with the first quiet run that lasts a whole
++            // buffer, or that runs into the end of the frame.
++            int quiet = -1;
++            for (int i = pos; i < size; i++) {
++                if (is_loud(p, planes, i)) {
++                    quiet = -1;
++                } else {
++                    if (quiet < 0)
++                        quiet = i;
++                    if (i + 1 - quiet >= cap)
++                        break;
++                }
++            }
++            int end = quiet >= 0 ? quiet : size;
++            if (end > pos)
++                output_input(p, pos, end);
++            p->in_pos = end;
++            p->shortening = end < size;
++        } else {
++            int noise = pos;
++            while (noise < size && !is_loud(p, planes, noise))
++                noise++;
++            int silence = noise - pos;
++            int space = cap - p->ring_size;
++            int take = MPMIN(silence, space);
++            ring_push(p, pos, take);
++            p->in_pos += take;
++            bool ends = noise < size && silence < space;
++            shorten(p, ends);
++            if (ends) {
++                p->shortening = false;
++                p->kept = 0;
++            }
++        }
++    }
++    TA_FREEP(&p->in);
++}
++
++static void configure(struct priv *p, struct mp_aframe *in)
++{
++    mp_aframe_config_copy(p->fmt, in);
++    TA_FREEP(&p->ring);
++    p->ring_size = 0;
++    p->shortening = false;
++    p->kept = 0;
++
++    int format = mp_aframe_get_format(in);
++    int rate = mp_aframe_get_rate(in);
++    p->format = af_fmt_from_planar(format);
++    p->planar = af_fmt_is_planar(format);
++    p->channels = mp_aframe_get_channels(in);
++    p->rate = mp_aframe_get_effective_rate(in);
++    p->active = false;
++    switch (p->format) {
++    case AF_FORMAT_U8:
++    case AF_FORMAT_S16:
++    case AF_FORMAT_S32:
++    case AF_FORMAT_S64:
++    case AF_FORMAT_FLOAT:
++    case AF_FORMAT_DOUBLE:
++        p->active = p->channels > 0 && rate > 0 && p->rate > 0;
++        break;
++    }
++    if (!p->active)
++        return;
++
++    p->half = MPMAX(1, lrint(p->opts->min_duration * rate / 2));
++    p->max_keep = llrint(p->opts->max_keep * (double)rate);
++    p->ring = talloc_steal(p, mp_aframe_new_ref(p->fmt));
++    if (!mp_aframe_alloc_data(p->ring, 2 * p->half)) {
++        TA_FREEP(&p->ring);
++        p->active = false;
++    }
++}
++
++static void af_skipsilence_process(struct mp_filter *f)
++{
++    struct priv *p = f->priv;
++
++    if (!mp_pin_in_needs_data(f->ppins[1]))
++        return;
++
++    if (!p->num_out && !p->send_eof) {
++        struct mp_frame frame = mp_pin_out_read(f->ppins[0]);
++        if (frame.type == MP_FRAME_AUDIO) {
++            struct mp_aframe *in = frame.data;
++            if (!mp_aframe_config_equals(in, p->fmt)) {
++                end_silence(p);
++                configure(p, in);
++            }
++            if (p->active) {
++                p->in = in;
++                p->in_pos = 0;
++                consume(p);
++            } else {
++                MP_TARRAY_APPEND(p, p->out, p->num_out, in);
++            }
++        } else if (frame.type == MP_FRAME_EOF) {
++            end_silence(p);
++            p->send_eof = true;
++        } else if (frame.type) {
++            MP_ERR(f, "unexpected frame type\n");
++            mp_frame_unref(&frame);
++            mp_filter_internal_mark_failed(f);
++            return;
++        } else {
++            return; // no new data yet
++        }
++    }
++
++    if (p->failed) {
++        MP_ERR(f, "could not allocate audio\n");
++        mp_filter_internal_mark_failed(f);
++        return;
++    }
++
++    if (p->num_out) {
++        struct mp_aframe *out = p->out[0];
++        MP_TARRAY_REMOVE_AT(p->out, p->num_out, 0);
++        mp_pin_in_write(f->ppins[1], MAKE_FRAME(MP_FRAME_AUDIO, out));
++    } else if (p->send_eof) {
++        p->send_eof = false;
++        mp_pin_in_write(f->ppins[1], MP_EOF_FRAME);
++    } else {
++        // The frame went into the silence buffer or was dropped.
++        mp_filter_internal_mark_progress(f);
++    }
++}
++
++static void af_skipsilence_reset(struct mp_filter *f)
++{
++    struct priv *p = f->priv;
++
++    TA_FREEP(&p->in);
++    for (int n = 0; n < p->num_out; n++)
++        talloc_free(p->out[n]);
++    p->num_out = 0;
++    p->ring_size = 0;
++    p->shortening = false;
++    p->kept = 0;
++    p->send_eof = false;
++    p->failed = false;
++}
++
++static const struct mp_filter_info af_skipsilence_filter = {
++    .name = "skipsilence",
++    .priv_size = sizeof(struct priv),
++    .process = af_skipsilence_process,
++    .reset = af_skipsilence_reset,
++    .destroy = af_skipsilence_reset,
++};
++
++static struct mp_filter *af_skipsilence_create(struct mp_filter *parent,
++                                               void *options)
++{
++    struct mp_filter *f = mp_filter_create(parent, &af_skipsilence_filter);
++    if (!f) {
++        talloc_free(options);
++        return NULL;
++    }
++
++    mp_filter_add_pin(f, MP_PIN_IN, "in");
++    mp_filter_add_pin(f, MP_PIN_OUT, "out");
++
++    struct priv *p = f->priv;
++    p->opts = talloc_steal(p, options);
++    p->pool = mp_aframe_pool_create(p);
++    p->fmt = talloc_steal(p, mp_aframe_create());
++    p->level = pow(10, p->opts->threshold / 20);
++    p->floor = p->opts->floor / 100;
++
++    return f;
++}
++
++#define OPT_BASE_STRUCT struct f_opts
++const struct mp_user_filter_entry af_skipsilence = {
++    .desc = {
++        .description = "Shorten silence",
++        .name = "skipsilence",
++        .priv_size = sizeof(OPT_BASE_STRUCT),
++        .priv_defaults = &(const OPT_BASE_STRUCT) {
++            .threshold = -30,
++            .min_duration = 0.1,
++            .retention = 0.2,
++            .max_keep = 2,
++            .floor = 10,
++        },
++        .options = (const struct m_option[]) {
++            {"threshold", OPT_FLOAT(threshold), M_RANGE(-150, 0)},
++            {"min-duration", OPT_FLOAT(min_duration), M_RANGE(0.002, 10)},
++            {"retention", OPT_FLOAT(retention), M_RANGE(0, 1)},
++            {"max-keep", OPT_FLOAT(max_keep), M_RANGE(0, 60)},
++            {"floor", OPT_FLOAT(floor), M_RANGE(0, 100)},
++            {0}
++        },
++    },
++    .create = af_skipsilence_create,
++};
+diff --git a/filters/user_filters.c b/filters/user_filters.c
+index ea7b69c..5864210 100644
+--- a/filters/user_filters.c
++++ b/filters/user_filters.c
+@@ -42,6 +42,7 @@ const struct mp_user_filter_entry *af_list[] = {
+ #endif
+     &af_lavcac3enc,
+     &af_drop,
++    &af_skipsilence,
+ };
+ 
+ static bool get_af_desc(struct m_obj_desc *dst, int index)
+diff --git a/filters/user_filters.h b/filters/user_filters.h
+index f2c31ef..4d77a10 100644
+--- a/filters/user_filters.h
++++ b/filters/user_filters.h
+@@ -27,6 +27,7 @@ extern const struct mp_user_filter_entry af_format;
+ extern const struct mp_user_filter_entry af_rubberband;
+ extern const struct mp_user_filter_entry af_lavcac3enc;
+ extern const struct mp_user_filter_entry af_drop;
++extern const struct mp_user_filter_entry af_skipsilence;
+ 
+ extern const struct mp_user_filter_entry vf_lavfi;
+ extern const struct mp_user_filter_entry vf_lavfi_bridge;
+diff --git a/meson.build b/meson.build
+index 6e82381..ba3d795 100644
+--- a/meson.build
++++ b/meson.build
+@@ -70,6 +70,7 @@ sources = files(
+     'audio/filter/af_scaletempo.c',
+     'audio/filter/af_scaletempo2.c',
+     'audio/filter/af_scaletempo2_internals.c',
++    'audio/filter/af_skipsilence.c',
+     'audio/fmt-conversion.c',
+     'audio/format.c',
+     'audio/out/ao.c',
+diff --git a/player/audio.c b/player/audio.c
+index 553873b..1abbdee 100644
+--- a/player/audio.c
++++ b/player/audio.c
+@@ -219,6 +219,8 @@ static bool has_video_track(struct MPContext *mpctx)
+ static void ao_chain_reset_state(struct ao_chain *ao_c)
+ {
+     ao_c->last_out_pts = MP_NOPTS_VALUE;
++    ao_c->out_time = 0;
++    ao_c->num_skips = 0;
+     ao_c->out_eof = false;
+     ao_c->start_pts_known = false;
+     ao_c->start_pts = MP_NOPTS_VALUE;
+@@ -662,7 +664,42 @@ double playing_audio_pts(struct MPContext *mpctx)
+     double pts = written_audio_pts(mpctx);
+     if (pts == MP_NOPTS_VALUE || !mpctx->ao)
+         return pts;
+-    return pts - mpctx->audio_speed * ao_get_delay(mpctx->ao);
++    double delay = ao_get_delay(mpctx->ao);
++    return pts - mpctx->audio_speed * delay - audio_skipped_ahead(mpctx, delay);
++}
++
++// Media seconds the pts jumped ahead within written audio that is not played
++// yet, given that ao_delay seconds of output are still buffered.
++double audio_skipped_ahead(struct MPContext *mpctx, double ao_delay)
++{
++    struct ao_chain *ao_c = mpctx->ao_chain;
++    if (!ao_c)
++        return 0;
++    double played = ao_c->out_time - ao_delay;
++    double skipped = 0;
++    for (int n = 0; n < ao_c->num_skips; n++) {
++        if (ao_c->skips[n].at > played)
++            skipped += ao_c->skips[n].amount;
++    }
++    return skipped;
++}
++
++// Media seconds by which the pts of af jumps ahead of the audio written before
++// it, as after silence that an audio filter dropped. The jump is recorded, so
++// that the playing position only takes it once the AO plays past it.
++static double record_audio_skip(struct ao_chain *ao_c, struct mp_aframe *af)
++{
++    double pts = mp_aframe_get_pts(af);
++    if (pts == MP_NOPTS_VALUE || ao_c->last_out_pts == MP_NOPTS_VALUE)
++        return 0;
++    double skip = pts - ao_c->last_out_pts;
++    // Smaller jumps are timestamp jitter.
++    if (!(skip > 0.005))
++        return 0;
++    if (ao_c->num_skips == MP_ARRAY_SIZE(ao_c->skips))
++        MP_TARRAY_REMOVE_AT(ao_c->skips, ao_c->num_skips, 0);
++    ao_c->skips[ao_c->num_skips++] = (struct audio_skip){ao_c->out_time, skip};
++    return skip;
+ }
+ 
+ // This garbage is needed for untimed AOs. These consume audio infinitely fast,
+@@ -754,8 +791,10 @@ static void ao_process(struct mp_filter *f)
+ 
+         mpctx->shown_aframes += samples;
+         double real_samplerate = mp_aframe_get_rate(af) / mpctx->audio_speed;
++        double skip = record_audio_skip(ao_c, af);
+         if (mpctx->video_status != STATUS_EOF)
+-            mpctx->delay += samples / real_samplerate;
++            mpctx->delay += samples / real_samplerate + skip;
++        ao_c->out_time += samples / (double)mp_aframe_get_rate(af);
+         ao_c->last_out_pts = mp_aframe_end_pts(af);
+         update_throttle(mpctx);
+ 
+diff --git a/player/core.h b/player/core.h
+index f0124c7..2bcae7a 100644
+--- a/player/core.h
++++ b/player/core.h
+@@ -203,6 +203,15 @@ struct ao_chain {
+     bool out_eof;
+     double last_out_pts;
+ 
++    // Seconds of output written since the last reset, and where in it the pts
++    // jumped ahead (an audio filter dropped silence, or the stream has a gap).
++    double out_time;
++    struct audio_skip {
++        double at;      // out_time of the first sample after the jump
++        double amount;  // media seconds skipped
++    } skips[64];
++    int num_skips;
++
+     double start_pts;
+     bool start_pts_known;
+ 
+@@ -516,6 +525,7 @@ void uninit_audio_decoder(struct MPContext *mpctx);
+ void reinit_audio_decoder(struct MPContext *mpctx);
+ int reinit_audio_filters(struct MPContext *mpctx);
+ double playing_audio_pts(struct MPContext *mpctx);
++double audio_skipped_ahead(struct MPContext *mpctx, double ao_delay);
+ void fill_audio_out_buffers(struct MPContext *mpctx);
+ double written_audio_pts(struct MPContext *mpctx);
+ void clear_audio_output_buffers(struct MPContext *mpctx);
+diff --git a/player/video.c b/player/video.c
+index a4fb7e6..a22484a 100644
+--- a/player/video.c
++++ b/player/video.c
+@@ -656,6 +656,10 @@ static void update_avsync_before_frame(struct MPContext *mpctx)
+         // don't touch the timing
+     } else if (mpctx->audio_status == STATUS_PLAYING && !ao_untimed(mpctx->ao)) {
+         double buffered_audio = ao_get_delay(mpctx->ao);
++        // delay already counts what audio filters skipped in the buffered
++        // audio, but playback only jumps ahead once that is played.
++        buffered_audio += audio_skipped_ahead(mpctx, buffered_audio) /
++                          mpctx->video_speed;
+ 
+         double predicted = mpctx->delay / mpctx->video_speed +
+                            mpctx->time_frame;

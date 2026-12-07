@@ -17,6 +17,8 @@ This library brings the full power of mpv to Android — play any video, generat
 - 15+ network protocols: http, https, rtmp, rtmps, rtp, rtsp, mms, tcp, udp, and more
 - Android Surface rendering with hardware acceleration
 - SOFA HRTF spatial audio through FFmpeg's libmysofa-powered `sofalizer` filter
+- Skip silence like ExoPlayer's, with the `skipsilence` audio filter (`--af=skipsilence`)
+- Crossfades between playlist entries (`--audio-crossfade=<seconds>`)
 
 ### 🖼️ Thumbnail Generation
 - Two engines: mpv-based and direct FFmpeg
