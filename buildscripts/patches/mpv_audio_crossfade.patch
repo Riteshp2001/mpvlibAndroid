@@ -1,8 +1,8 @@
 diff --git a/DOCS/man/options.rst b/DOCS/man/options.rst
-index b97a663..cfab0cc 100644
+index b97a663..1243539 100644
 --- a/DOCS/man/options.rst
 +++ b/DOCS/man/options.rst
-@@ -2419,6 +2419,22 @@ Audio
+@@ -2419,6 +2419,33 @@ Audio
          then the buffered audio may run out before playback of the new file
          can start.
  
@@ -14,13 +14,24 @@ index b97a663..cfab0cc 100644
 +    where that file ends, so files with an unknown duration end without one.
 +    It only happens when playback moves on to the next entry by itself
 +    (``--gapless-audio`` is not ``no``, and no ``--loop-file``, A-B loop or
-+    ``--keep-open`` holds the file), and only for files without video (cover
-+    art is fine). Skipping, stopping or seeking cuts it off.
++    ``--keep-open`` holds the file, but see ``--audio-crossfade-next``), and
++    only for files without video (cover art is fine). Skipping, stopping or
++    seeking cuts it off.
 +
 +    If the next file starts too slowly, the end of the previous one fades out
-+    on its own first. While a crossfade plays, the next file keeps the audio
-+    device the way ``--gapless-audio=yes`` does, so its audio may be resampled
-+    to the previous file's format.
++    on its own first, and the next file joins the fade where it is by then.
++    While a crossfade plays, the next file keeps the audio device the way
++    ``--gapless-audio=yes`` does, so its audio may be resampled to the previous
++    file's format.
++
++``--audio-crossfade-next=<yes|no>``
++    For clients that start the next file themselves: crossfade the end of
++    every file as if another one followed it, and when a file whose audio
++    ended is replaced (for example with ``loadfile <file> replace`` while
++    ``--keep-open`` holds it), keep its end playing over the replacement
++    instead of cutting it off. Such a file reaches its end (``eof-reached``)
++    as its crossfade starts, which is when to replace it; if nothing replaces
++    it, its end fades out. Default: no.
 +
  ``--initial-audio-sync=<yes|no>``
      When starting a video file or after events such as seeking, mpv will by
@@ -40,10 +51,10 @@ index ce044fd..fdbc007 100644
  struct mp_async_queue *ao_get_queue(struct ao *ao);
  int ao_query_and_reset_events(struct ao *ao, int events);
 diff --git a/audio/out/buffer.c b/audio/out/buffer.c
-index 3e80b2b..102e37f 100644
+index 3e80b2b..fc33a13 100644
 --- a/audio/out/buffer.c
 +++ b/audio/out/buffer.c
-@@ -56,6 +56,14 @@ struct buffer_state {
+@@ -56,6 +56,13 @@ struct buffer_state {
      struct mp_filter *input;    // connected to queue
      struct mp_aframe *pending;  // last, not fully consumed output
  
@@ -51,14 +62,13 @@ index 3e80b2b..102e37f 100644
 +    // what is queued after the fade_wait samples that were queued before it.
 +    struct mp_aframe *fade;
 +    int64_t fade_wait;
-+    int fade_len;               // length of both fades, in samples
++    int fade_len;               // length of the fade, in samples
 +    int fade_pos;               // samples of fade played
-+    int fade_in;                // samples of the following audio faded in
 +
      bool streaming;             // AO streaming active
      bool playing;               // logically playing audio from buffer
      bool paused;                // logically paused
-@@ -115,6 +123,136 @@ struct mp_async_queue *ao_get_queue(struct ao *ao)
+@@ -115,6 +122,133 @@ struct mp_async_queue *ao_get_queue(struct ao *ao)
      return p->queue;
  }
  
@@ -114,8 +124,10 @@ index 3e80b2b..102e37f 100644
 +    }
 +}
 +
-+// Mix the crossfade's next samples into data at offset, fading them out. Over
-+// queued audio (not silence padding), that audio fades in meanwhile.
++// Mix the crossfade's next samples into data at offset, fading them out while
++// the queued audio there fades in (equal power). With queued==false, data is
++// silence padding: nothing follows yet, and whatever does later joins the
++// fade where it is by then.
 +// called locked
 +static void mix_crossfade(struct ao *ao, void **data, int offset, int samples,
 +                          bool queued)
@@ -126,29 +138,25 @@ index 3e80b2b..102e37f 100644
 +    int values = af_fmt_is_planar(ao->format) ? 1 : ao->channels.num;
 +    uint8_t **fade = mp_aframe_get_data_ro(p->fade);
 +
++    samples = MPMIN(samples, p->fade_len - p->fade_pos);
 +    for (int i = 0; i < samples; i++) {
 +        int t = p->fade_pos + i;
-+        int in = p->fade_in + i;
-+        double in_gain = queued && in < p->fade_len
-+                       ? sin(half_pi * in / p->fade_len) : 1;
-+        double out_gain = t < p->fade_len ? cos(half_pi * t / p->fade_len) : 0;
-+        if (in_gain == 1 && t >= p->fade_len)
-+            continue;
++        double in_gain = queued ? sin(half_pi * t / p->fade_len) : 0;
++        double out_gain = cos(half_pi * t / p->fade_len);
 +        for (int n = 0; n < ao->num_planes; n++) {
 +            for (int c = 0; c < values; c++) {
 +                size_t d = (size_t)(offset + i) * values + c;
-+                double v = get_sample(format, data[n], d) * in_gain;
-+                if (t < p->fade_len)
-+                    v += get_sample(format, fade[n], (size_t)t * values + c) * out_gain;
++                double v = get_sample(format, fade[n], (size_t)t * values + c) *
++                           out_gain;
++                if (queued)
++                    v += get_sample(format, data[n], d) * in_gain;
 +                set_sample(format, data[n], d, v);
 +            }
 +        }
 +    }
 +
-+    p->fade_pos = MPMIN(p->fade_pos + samples, p->fade_len);
-+    if (queued)
-+        p->fade_in = MPMIN(p->fade_in + samples, p->fade_len);
-+    if (p->fade_pos == p->fade_len && p->fade_in == p->fade_len)
++    p->fade_pos += samples;
++    if (p->fade_pos == p->fade_len)
 +        TA_FREEP(&p->fade);
 +}
 +
@@ -173,7 +181,6 @@ index 3e80b2b..102e37f 100644
 +        p->fade = tail;
 +        p->fade_len = mp_aframe_get_size(tail);
 +        p->fade_pos = 0;
-+        p->fade_in = 0;
 +        p->fade_wait = mp_async_queue_get_samples(p->queue);
 +        if (p->pending)
 +            p->fade_wait += mp_aframe_get_size(p->pending);
@@ -195,7 +202,7 @@ index 3e80b2b..102e37f 100644
  // Special behavior with data==NULL: caller uses p->pending.
  static int read_buffer(struct ao *ao, void **data, int samples, bool *eof,
                         bool pad_silence)
-@@ -144,15 +282,37 @@ static int read_buffer(struct ao *ao, void **data, int samples, bool *eof,
+@@ -144,15 +278,37 @@ static int read_buffer(struct ao *ao, void **data, int samples, bool *eof,
          int copy = mp_aframe_get_size(p->pending);
          uint8_t **fdata = mp_aframe_get_data_ro(p->pending);
          copy = MPMIN(copy, samples - pos);
@@ -217,8 +224,8 @@ index 3e80b2b..102e37f 100644
      }
  
 +    // The end of the previous file plays on where nothing follows it (yet).
-+    if (data && p->fade && !p->fade_wait && p->fade_pos < p->fade_len &&
-+        p->playing && !p->paused && pos < samples)
++    if (data && p->fade && !p->fade_wait && p->playing && !p->paused &&
++        pos < samples)
 +    {
 +        int fill = MPMIN(samples - pos, p->fade_len - p->fade_pos);
 +        for (int n = 0; n < ao->num_planes; n++) {
@@ -233,7 +240,7 @@ index 3e80b2b..102e37f 100644
      if (!data) {
          if (!p->pending)
              return 0;
-@@ -327,6 +487,7 @@ void ao_reset(struct ao *ao)
+@@ -327,6 +483,7 @@ void ao_reset(struct ao *ao)
      mp_mutex_lock(&p->lock);
  
      TA_FREEP(&p->pending);
@@ -241,7 +248,18 @@ index 3e80b2b..102e37f 100644
      mp_async_queue_reset(p->queue);
      mp_filter_reset(p->filter_root);
      mp_async_queue_resume_reading(p->queue);
-@@ -486,6 +647,10 @@ void ao_drain(struct ao *ao)
+@@ -391,8 +548,8 @@ void ao_set_paused(struct ao *ao, bool paused, bool eof)
+     bool is_hw_paused;
+ 
+     // If we are going to pause on eof and ao is still playing,
+-    // be sure to drain the ao first for gapless.
+-    if (eof && paused && ao_is_playing(ao))
++    // be sure to drain the ao first for gapless. A crossfade pauses with it.
++    if (eof && paused && ao_is_playing(ao) && !ao_is_crossfading(ao))
+         ao_drain(ao);
+ 
+     mp_mutex_lock(&p->lock);
+@@ -486,6 +643,10 @@ void ao_drain(struct ao *ao)
          double delay = ao_get_delay(ao);
          mp_mutex_lock(&p->lock);
  
@@ -252,7 +270,7 @@ index 3e80b2b..102e37f 100644
          // Wait for buffer + arbitrary ~250ms for EOF signal from AO.
          if (mp_cond_timedwait(&p->wakeup, &p->lock,
                                MP_TIME_S_TO_NS(MPMAX(delay, 0) + 0.25)))
-@@ -533,6 +698,7 @@ void ao_uninit(struct ao *ao)
+@@ -533,6 +694,7 @@ void ao_uninit(struct ao *ao)
          talloc_free(p->filter_root);
          talloc_free(p->queue);
          talloc_free(p->pending);
@@ -261,31 +279,33 @@ index 3e80b2b..102e37f 100644
          talloc_free(p->temp_buf);
  
 diff --git a/options/options.c b/options/options.c
-index ad051d0..745417c 100644
+index ad051d0..03eed94 100644
 --- a/options/options.c
 +++ b/options/options.c
-@@ -796,6 +796,7 @@ static const m_option_t mp_opts[] = {
+@@ -796,6 +796,8 @@ static const m_option_t mp_opts[] = {
          {"no", 0},
          {"yes", 1},
          {"weak", -1})},
 +    {"audio-crossfade", OPT_DOUBLE(audio_crossfade), M_RANGE(0, 30)},
++    {"audio-crossfade-next", OPT_BOOL(audio_crossfade_next)},
  
      {"title", OPT_STRING(wintitle)},
      {"force-media-title", OPT_STRING(media_title)},
 diff --git a/options/options.h b/options/options.h
-index 205c1fa..4423a71 100644
+index 205c1fa..cdcdb69 100644
 --- a/options/options.h
 +++ b/options/options.h
-@@ -222,6 +222,7 @@ typedef struct MPOpts {
+@@ -222,6 +222,8 @@ typedef struct MPOpts {
      float softvol_gain_min;
      float softvol_gain_max;
      int gapless_audio;
 +    double audio_crossfade;
++    bool audio_crossfade_next;
  
      mp_vo_opts *vo;
      struct ao_opts *ao_opts;
 diff --git a/player/audio.c b/player/audio.c
-index 1abbdee..088fb4a 100644
+index 1abbdee..b3db384 100644
 --- a/player/audio.c
 +++ b/player/audio.c
 @@ -32,6 +32,7 @@
@@ -341,7 +361,7 @@ index 1abbdee..088fb4a 100644
      {
          ao_chain_set_ao(ao_c, mpctx->ao);
          talloc_free(out_fmt);
-@@ -718,6 +734,143 @@ static void update_throttle(struct MPContext *mpctx)
+@@ -718,6 +734,157 @@ static void update_throttle(struct MPContext *mpctx)
      }
  }
  
@@ -354,10 +374,24 @@ index 1abbdee..088fb4a 100644
 +    if (mpctx->stop_play || !opts->gapless_audio || mpctx->encode_lavc_ctx ||
 +        mpctx->remaining_file_loops || get_ab_loop_times(mpctx, ab))
 +        return false;
++    // The client loads the next file itself once this one ends.
++    if (opts->audio_crossfade_next)
++        return true;
 +    if (opts->keep_open && (opts->keep_open == 2 ||
 +        (!playlist_get_next(mpctx->playlist, 1) && opts->loop_times == 1)))
 +        return false;
 +    return mp_next_file(mpctx, 1, false, false) != NULL;
++}
++
++// Whether the end of the file that is being replaced keeps playing, so that it
++// crossfades into the file loaded in its place: its audio ended, it stayed
++// open (--audio-crossfade-next with --keep-open), and another file replaces it.
++bool audio_crossfade_carries_over(struct MPContext *mpctx)
++{
++    return (mpctx->stop_play == PT_CURRENT_ENTRY ||
++            mpctx->stop_play == PT_NEXT_ENTRY) &&
++           mpctx->audio_status == STATUS_EOF && mpctx->ao &&
++           ao_is_playing(mpctx->ao) && ao_is_crossfading(mpctx->ao);
 +}
 +
 +// Where the end of the file starts that --audio-crossfade plays over the next
@@ -485,7 +519,7 @@ index 1abbdee..088fb4a 100644
  static void ao_process(struct mp_filter *f)
  {
      struct ao_chain *ao_c = f->priv;
-@@ -758,6 +911,19 @@ static void ao_process(struct mp_filter *f)
+@@ -758,6 +925,19 @@ static void ao_process(struct mp_filter *f)
      if (ao_c->untimed_throttle)
          return;
  
@@ -505,7 +539,7 @@ index 1abbdee..088fb4a 100644
      if (!mp_pin_can_transfer_data(ao_c->queue_filter->pins[0], f->ppins[0]))
          return;
  
-@@ -771,7 +937,7 @@ static void ao_process(struct mp_filter *f)
+@@ -771,7 +951,7 @@ static void ao_process(struct mp_filter *f)
              // Avoid decoding and discarding the entire rest of the file.
              if (mp_aframe_get_pts(af) >= endpts) {
                  mp_pin_out_unread(f->ppins[0], frame);
@@ -514,7 +548,7 @@ index 1abbdee..088fb4a 100644
                      ao_c->out_eof = true;
                      mp_pin_in_write(ao_c->queue_filter->pins[0], MP_EOF_FRAME);
                  }
-@@ -789,28 +955,20 @@ static void ao_process(struct mp_filter *f)
+@@ -789,28 +969,20 @@ static void ao_process(struct mp_filter *f)
              return;
          }
  
@@ -555,7 +589,7 @@ index 1abbdee..088fb4a 100644
  
          ao_c->out_eof = true;
 diff --git a/player/core.h b/player/core.h
-index 2bcae7a..b1d990d 100644
+index 2bcae7a..d50e943 100644
 --- a/player/core.h
 +++ b/player/core.h
 @@ -226,6 +226,13 @@ struct ao_chain {
@@ -572,3 +606,24 @@ index 2bcae7a..b1d990d 100644
  };
  
  /* Note that playback can be paused, stopped, etc. at any time. While paused,
+@@ -529,6 +536,7 @@ double audio_skipped_ahead(struct MPContext *mpctx, double ao_delay);
+ void fill_audio_out_buffers(struct MPContext *mpctx);
+ double written_audio_pts(struct MPContext *mpctx);
+ void clear_audio_output_buffers(struct MPContext *mpctx);
++bool audio_crossfade_carries_over(struct MPContext *mpctx);
+ void update_playback_speed(struct MPContext *mpctx);
+ void uninit_audio_out(struct MPContext *mpctx);
+ void uninit_audio_chain(struct MPContext *mpctx);
+diff --git a/player/loadfile.c b/player/loadfile.c
+index d4427df..101185f 100644
+--- a/player/loadfile.c
++++ b/player/loadfile.c
+@@ -2119,7 +2119,7 @@ terminate_playback:
+     if (!mpctx->stop_play)
+         mpctx->stop_play = PT_ERROR;
+ 
+-    if (mpctx->stop_play != AT_END_OF_FILE)
++    if (mpctx->stop_play != AT_END_OF_FILE && !audio_crossfade_carries_over(mpctx))
+         clear_audio_output_buffers(mpctx);
+ 
+     update_core_idle_state(mpctx);

@@ -18,7 +18,7 @@ This library brings the full power of mpv to Android — play any video, generat
 - Android Surface rendering with hardware acceleration
 - SOFA HRTF spatial audio through FFmpeg's libmysofa-powered `sofalizer` filter
 - Skip silence like ExoPlayer's, with the `skipsilence` audio filter (`--af=skipsilence`)
-- Crossfades between playlist entries (`--audio-crossfade=<seconds>`)
+- Crossfades between playlist entries (`--audio-crossfade=<seconds>`), also into files a client loads itself (`--audio-crossfade-next`)
 
 ### 🖼️ Thumbnail Generation
 - Two engines: mpv-based and direct FFmpeg
