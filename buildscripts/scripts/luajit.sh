@@ -29,3 +29,10 @@ make -j$cores \
 	PREFIX="$prefix_dir"
 
 make PREFIX="$prefix_dir" install
+
+# luajit.pc embeds the absolute $prefix_dir. With PKG_CONFIG_SYSROOT_DIR=$prefix_dir (see
+# include/path.sh) pkg-config would prepend it a second time, breaking mpv's lua include path.
+# Rewrite the prefix to /usr/local like every other dependency's .pc file; the usr/local
+# symlinks in $prefix_dir make the sysroot-prefixed paths resolve to the real files.
+sed -i.bak 's|^prefix=.*|prefix=/usr/local|' "$prefix_dir/lib/pkgconfig/luajit.pc"
+rm -f "$prefix_dir/lib/pkgconfig/luajit.pc.bak"
