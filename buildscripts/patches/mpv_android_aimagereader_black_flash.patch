@@ -1,0 +1,61 @@
+diff --git a/video/out/hwdec/hwdec_aimagereader.c b/video/out/hwdec/hwdec_aimagereader.c
+index 55883c0..529f1c8 100644
+--- a/video/out/hwdec/hwdec_aimagereader.c
++++ b/video/out/hwdec/hwdec_aimagereader.c
+@@ -329,6 +329,24 @@ static void mapper_unmap(struct ra_hwdec_mapper *mapper)
+     }
+ }
+ 
++// Redefine the external texture as a single black texel. Used when no valid hardware buffer
++// image is available for this frame (codec flush at EOF/track switches releases its outputs
++// out from under us): sampling the previous EGLImage then reads a released/reused gralloc
++// buffer, which shows up as a blue/garbage flash on several Android GPUs. A defined 1x1 black
++// texture samples as plain black instead, and the next successful map re-attaches a real
++// EGLImage (which also restores the real dimensions via the size update in mapper_map).
++static void clear_texture_black(struct priv *p, struct ra_hwdec_mapper *mapper)
++{
++    GL *gl = ra_gl_get(mapper->ra);
++    static const unsigned char black[4] = {0, 0, 0, 255};
++    gl->BindTexture(GL_TEXTURE_EXTERNAL_OES, p->gl_texture);
++    gl->TexImage2D(GL_TEXTURE_EXTERNAL_OES, 0, GL_RGBA, 1, 1, 0, GL_RGBA,
++                   GL_UNSIGNED_BYTE, black);
++    gl->BindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
++    mapper->tex[0]->params.w = 1;
++    mapper->tex[0]->params.h = 1;
++}
++
+ static int mapper_map(struct ra_hwdec_mapper *mapper)
+ {
+     struct priv *p = mapper->priv;
+@@ -351,7 +369,13 @@ static int mapper_map(struct ra_hwdec_mapper *mapper)
+             // HACK: If the buffer has been released already, return fake
+             // success to avoid flashing frames of render errors.
+             // The VOs need to be fixed to handle this gracefully.
+-            return err == AVERROR(ENOENT) ? 0 : -1;
++            // The texture still references the released buffer's EGLImage, though:
++            // clear it to black so sampling it cannot flash garbage (blue on some GPUs).
++            if (err == AVERROR(ENOENT)) {
++                clear_texture_black(p, mapper);
++                return 0;
++            }
++            return -1;
+         }
+     }
+ 
+@@ -369,9 +393,13 @@ static int mapper_map(struct ra_hwdec_mapper *mapper)
+     media_status_t ret = o->AImageReader_acquireLatestImage(o->reader, &p->image);
+     if (ret != AMEDIA_OK) {
+         MP_ERR(p, "acquireLatestImage failed: %d\n", ret);
+-        // (same hack as above)
+-        return (ret == AMEDIA_IMGREADER_NO_BUFFER_AVAILABLE && !image_available)
+-            ? 0 : -1;
++        // (same hack as above, including the black clear: with no new image the texture
++        // still points at the previous buffer, which may already have been released)
++        if (ret == AMEDIA_IMGREADER_NO_BUFFER_AVAILABLE && !image_available) {
++            clear_texture_black(p, mapper);
++            return 0;
++        }
++        return -1;
+     }
+     mp_assert(p->image);
+ 
