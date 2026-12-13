@@ -1,0 +1,22 @@
+diff --git a/filters/f_decoder_wrapper.c b/filters/f_decoder_wrapper.c
+index 4a2a3e4..1d0f80d 100644
+--- a/filters/f_decoder_wrapper.c
++++ b/filters/f_decoder_wrapper.c
+@@ -1007,8 +1007,16 @@ static void feed_packet(struct priv *p)
+             framedrop_type = 1;
+         mp_mutex_unlock(&p->cache_lock);
+ 
++        // Hr-seek framedropping (type 2) discards frames at the decoder, but
++        // AVDISCARD_NONREF also drops non-reference frames near the target, so
++        // a seek that drops right up to the target lands on a later reference
++        // frame instead of the requested one. Keep a margin of fully decoded
++        // frames before the target: the bulk of the GOP is still skipped at
++        // the decoder (fast, like a keyframe seek), while the landing frame
++        // itself is decoded completely and stays exact. 1s also comfortably
++        // covers decoder reorder delay.
+         if (start_pts != MP_NOPTS_VALUE && packet && p->play_dir > 0 &&
+-            packet->pts < start_pts - .005 && !p->has_broken_packet_pts)
++            packet->pts < start_pts - 1.0 && !p->has_broken_packet_pts)
+             framedrop_type = 2;
+ 
+         p->decoder->control(p->decoder->f, VDCTRL_SET_FRAMEDROP, &framedrop_type);
