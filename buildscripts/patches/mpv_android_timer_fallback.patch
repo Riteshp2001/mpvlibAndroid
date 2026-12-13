@@ -1,0 +1,79 @@
+diff --git a/video/out/opengl/ra_gl.c b/video/out/opengl/ra_gl.c
+index abeff23..ea5622d 100644
+--- a/video/out/opengl/ra_gl.c
++++ b/video/out/opengl/ra_gl.c
+@@ -1,5 +1,6 @@
+ #include <libavutil/intreadwrite.h>
+ 
++#include "osdep/timer.h"
+ #include "formats.h"
+ #include "utils.h"
+ #include "ra_gl.h"
+@@ -1110,17 +1111,25 @@ struct gl_timer {
+     int idx;
+     uint64_t result;
+     bool active;
++    // CPU-clock fallback, used when no GL timer queries could be created
++    // (query[0] == 0). Android OpenGL ES only loads the timer-query entry
++    // points from GL_EXT_disjoint_timer_query, which many drivers do not
++    // expose, leaving every frame-timing statistic at zero there. Measuring
++    // submit time on the CPU keeps the stats alive on such contexts; where
++    // query objects exist they are used unchanged.
++    int64_t start_ns;
+ };
+ 
+ static ra_timer *gl_timer_create(struct ra *ra)
+ {
+     GL *gl = ra_gl_get(ra);
+ 
+-    if (!gl->GenQueries)
++    struct gl_timer *timer = talloc_zero(NULL, struct gl_timer);
++    if (!timer)
+         return NULL;
+ 
+-    struct gl_timer *timer = talloc_zero(NULL, struct gl_timer);
+-    gl->GenQueries(GL_QUERY_OBJECT_NUM, timer->query);
++    if (gl->GenQueries)
++        gl->GenQueries(GL_QUERY_OBJECT_NUM, timer->query);
+ 
+     return (ra_timer *)timer;
+ }
+@@ -1133,7 +1142,8 @@ static void gl_timer_destroy(struct ra *ra, ra_timer *ratimer)
+     GL *gl = ra_gl_get(ra);
+     struct gl_timer *timer = ratimer;
+ 
+-    gl->DeleteQueries(GL_QUERY_OBJECT_NUM, timer->query);
++    if (gl->DeleteQueries)
++        gl->DeleteQueries(GL_QUERY_OBJECT_NUM, timer->query);
+     talloc_free(timer);
+ }
+ 
+@@ -1143,6 +1153,15 @@ static void gl_timer_start(struct ra *ra, ra_timer *ratimer)
+     GL *gl = p->gl;
+     struct gl_timer *timer = ratimer;
+ 
++    if (!timer->query[0]) {
++        // No GL timer queries on this context: fall back to the CPU clock.
++        // Unlike GL_TIME_ELAPSED queries, CPU timers are re-entrant, so the
++        // single-active restriction below does not apply to them.
++        timer->start_ns = mp_time_ns();
++        timer->active = true;
++        return;
++    }
++
+     // GL_TIME_ELAPSED queries are not re-entrant, so just do nothing instead
+     // of crashing. Work-around for shitty GL limitations
+     if (p->timer_active)
+@@ -1170,6 +1189,12 @@ static uint64_t gl_timer_stop(struct ra *ra, ra_timer *ratimer)
+     if (!timer->active)
+         return 0;
+ 
++    if (!timer->query[0]) {
++        timer->active = false;
++        int64_t elapsed = mp_time_ns() - timer->start_ns;
++        return elapsed > 0 ? (uint64_t)elapsed : 0;
++    }
++
+     gl->EndQuery(GL_TIME_ELAPSED);
+     p->timer_active = timer->active = false;
+ 

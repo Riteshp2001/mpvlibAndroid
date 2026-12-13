@@ -74,6 +74,14 @@ if ! git apply --reverse --check ../../patches/mpv_gpu_hwdec_padding.patch 2>/de
 	git apply ../../patches/mpv_gpu_hwdec_padding.patch
 fi
 
+if ! git apply --reverse --check ../../patches/mpv_android_timer_fallback.patch 2>/dev/null; then
+	git apply ../../patches/mpv_android_timer_fallback.patch
+fi
+
+if ! git apply --reverse --check ../../patches/mpv_hrseek_framedrop_margin.patch 2>/dev/null; then
+	git apply ../../patches/mpv_hrseek_framedrop_margin.patch
+fi
+
 # The crossfade patch changes code the skip silence patch adds, so it only
 # reverts cleanly on its own once both are applied.
 if ! git apply --reverse --check ../../patches/mpv_audio_crossfade.patch 2>/dev/null; then
