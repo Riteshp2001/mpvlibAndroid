@@ -1,8 +1,8 @@
 diff --git a/video/out/vulkan/utils.c b/video/out/vulkan/utils.c
-index d01fc3be0b..d8b695fb28 100644
+index ae80a6c..44e54b0 100644
 --- a/video/out/vulkan/utils.c
 +++ b/video/out/vulkan/utils.c
-@@ -12,12 +12,18 @@ bool mpvk_init(struct mpvk_ctx *vk, struct ra_ctx *ctx, const char *surface_ext)
+@@ -36,12 +36,18 @@ bool mpvk_init(struct mpvk_ctx *vk, struct ra_ctx *ctx, const char *surface_ext)
          surface_ext,
      };
  
@@ -11,7 +11,7 @@ index d01fc3be0b..d8b695fb28 100644
 +    };
 +
      mppl_log_set_probing(vk->pllog, true);
-     vk->vkinst = pl_vk_inst_create(vk->pllog, &(struct pl_vk_inst_params) {
+     bool created = mpvk_create_instance(vk, &(struct pl_vk_inst_params) {
          .debug = ctx->opts.debug,
          .debug_extra = ctx->opts.debug,
          .extensions = exts,
@@ -20,4 +20,4 @@ index d01fc3be0b..d8b695fb28 100644
 +        .num_opt_layers = MP_ARRAY_SIZE(opt_layers),
      });
      mppl_log_set_probing(vk->pllog, false);
-     if (!vk->vkinst)
+     if (!created)
