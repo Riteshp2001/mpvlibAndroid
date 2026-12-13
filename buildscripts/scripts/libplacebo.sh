@@ -21,9 +21,14 @@ fi
 export CFLAGS="-I$prefix_dir/include ${CFLAGS:-}"
 export CXXFLAGS="-I$prefix_dir/include ${CXXFLAGS:-}"
 export LDFLAGS="-L$prefix_dir/lib ${LDFLAGS:-}"
+# FongMi's mpv loads the Vulkan loader itself on Android (dlopen in
+# mpvk_create_instance) and refuses to configure against a libplacebo built
+# with vk-proc-addr enabled: "Android Vulkan requires libplacebo built with
+# -Dvk-proc-addr=disabled".
 meson setup "$build" --cross-file "$prefix_dir"/crossfile.txt \
 	-Dopengl=enabled -Dvulkan=enabled \
 	-Dshaderc=enabled -Dglslang=disabled \
+	-Dvk-proc-addr=disabled \
 	-Dlcms=enabled -Ddemos=false
 
 config_header="$build/src/include/libplacebo/config.h"
