@@ -1,0 +1,181 @@
+diff --git a/libass/ass_parse.c b/libass/ass_parse.c
+--- a/libass/ass_parse.c
++++ b/libass/ass_parse.c
+@@ -669,6 +669,17 @@
+                 state->org_y = v2;
+                 state->have_origin = 1;
+                 state->detect_collisions = 0;
++            }
++        } else if (tag("ttmlregion")) {
++            if (!nested && nargs == 3 && !state->ttml_region) {
++                double time = render_priv->time - state->event->Start;
++                double begin = argtod(args[1]);
++                double end = argtod(args[2]);
++                if (args[0].start < args[0].end &&
++                    (begin < 0 || begin <= time) && (end < 0 || time < end)) {
++                    state->ttml_region = args[0].start;
++                    state->ttml_region_len = args[0].end - args[0].start;
++                }
+             }
+         } else if (complex_tag("t")) {
+             double accel;
+diff --git a/libass/ass_render.h b/libass/ass_render.h
+--- a/libass/ass_render.h
++++ b/libass/ass_render.h
+@@ -86,6 +86,11 @@
+     int detect_collisions;
+     int shift_direction;
+     ASS_Event *event;
++    const char *ttml_region;
++    size_t ttml_region_len;
++    int ttml_valign;
++    double ttml_y;
++    double ttml_height;
+ } EventImages;
+
+ typedef enum {
+@@ -215,6 +220,8 @@
+     ASS_Event *event;
+     ASS_Style *style;
+     double line_height;
++    const char *ttml_region;
++    size_t ttml_region_len;
+
+     ASS_Font *font;
+     double font_size;
+diff --git a/libass/ass_render.c b/libass/ass_render.c
+--- a/libass/ass_render.c
++++ b/libass/ass_render.c
+@@ -1120,6 +1120,8 @@
+
+     state->event = event;
+     state->line_height = -1;
++    state->ttml_region = NULL;
++    state->ttml_region_len = 0;
+     state->parsed_tags = 0;
+     state->evt_type = EVENT_NORMAL;
+
+@@ -2809,7 +2811,7 @@
+  */
+ static bool
+ ass_render_event(RenderContext *state, ASS_Event *event,
+-                 EventImages *event_images)
++                 EventImages *event_images, double offset_y)
+ {
+     ASS_Renderer *render_priv = state->renderer;
+     if (event->Style >= render_priv->track->n_styles) {
+@@ -2998,6 +3000,7 @@
+         state->clip_y1 = FFMIN(state->clip_y1, y1);
+     }
+
++    device_y += offset_y;
+     calculate_rotation_params(state, &bbox, device_x, device_y);
+
+     render_and_combine_glyphs(state, device_x, device_y);
+@@ -3016,6 +3019,13 @@
+     event_images->detect_collisions = state->detect_collisions;
+     event_images->shift_direction = (valign == VALIGN_SUB) ? -1 : 1;
+     event_images->event = event;
++    if ((state->evt_type & EVENT_POSITIONED) && state->ttml_region && isfinite(state->pos_y)) {
++        event_images->ttml_region = state->ttml_region;
++        event_images->ttml_region_len = state->ttml_region_len;
++        event_images->ttml_valign = valign;
++        event_images->ttml_y = state->pos_y;
++        event_images->ttml_height = text_info->height;
++    }
+     event_images->imgs = render_text(state);
+
+     if (state->border_style == 4)
+@@ -3370,6 +3380,64 @@
+     return next;
+ }
+
++static int compare_ttml_regions(const EventImages *a, const EventImages *b)
++{
++    if (a->ttml_region_len != b->ttml_region_len)
++        return a->ttml_region_len < b->ttml_region_len ? -1 : 1;
++    if (!a->ttml_region_len)
++        return 0;
++    int compare = memcmp(a->ttml_region, b->ttml_region, a->ttml_region_len);
++    if (compare)
++        return compare;
++    if (a->ttml_y != b->ttml_y)
++        return a->ttml_y < b->ttml_y ? -1 : 1;
++    return a->ttml_valign - b->ttml_valign;
++}
++
++static int compare_ttml_region_events(const void *p1, const void *p2)
++{
++    const EventImages *a = p1, *b = p2;
++    int compare = compare_ttml_regions(a, b);
++    if (compare)
++        return compare;
++    return (a->event->ReadOrder > b->event->ReadOrder) -
++           (a->event->ReadOrder < b->event->ReadOrder);
++}
++
++static void stack_ttml_region_events(ASS_Renderer *priv, int count)
++{
++    EventImages *images = priv->eimg;
++    qsort(images, count, sizeof(*images), compare_ttml_region_events);
++    for (int start = 0; start < count;) {
++        EventImages *first = &images[start];
++        int end = start + 1;
++        double height = first->ttml_height;
++        while (end < count && !compare_ttml_regions(first, &images[end]))
++            height += images[end++].ttml_height;
++
++        if (first->ttml_region && end - start > 1) {
++            double preceding = 0;
++            for (int i = start; i < end; i++) {
++                EventImages *event = &images[i];
++                double line_height = event->ttml_height;
++                double offset = preceding;
++                if (event->ttml_valign == VALIGN_SUB)
++                    offset += line_height - height;
++                else if (event->ttml_valign == VALIGN_CENTER)
++                    offset += (line_height - height) / 2;
++                preceding += line_height;
++                if (!offset)
++                    continue;
++                // Re-render moved blocks against the original region clip.
++                while (event->imgs)
++                    event->imgs = ass_free_image(event->imgs);
++                ass_render_event(&priv->state, event->event, event, offset);
++            }
++        }
++        start = end;
++    }
++}
++
+ /**
+  * \brief render a frame
+  * \param priv library handle
+@@ -3390,7 +3458,7 @@
+     }
+
+     // render events separately
+-    int cnt = 0;
++    int cnt = 0, ttml_events = 0;
+     for (int i = 0; i < track->n_events; i++) {
+         ASS_Event *event = track->events + i;
+         if ((event->Start <= now)
+@@ -3401,10 +3469,15 @@
+                     realloc(priv->eimg,
+                             priv->eimg_size * sizeof(EventImages));
+             }
+-            if (ass_render_event(&priv->state, event, priv->eimg + cnt))
++            if (ass_render_event(&priv->state, event, priv->eimg + cnt, 0)) {
++                ttml_events += priv->eimg[cnt].ttml_region != NULL;
+                 cnt++;
+-        }
+-    }
++            }
++        }
++    }
++
++    if (ttml_events > 1)
++        stack_ttml_region_events(priv, cnt);
+
+     // sort by layer
+     if (cnt > 0)
