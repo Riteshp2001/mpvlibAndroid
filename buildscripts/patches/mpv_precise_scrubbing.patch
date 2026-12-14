@@ -1,0 +1,265 @@
+diff --git a/DOCS/man/options.rst b/DOCS/man/options.rst
+index b97a663..a40f32e 100644
+--- a/DOCS/man/options.rst
++++ b/DOCS/man/options.rst
+@@ -432,6 +432,20 @@ Playback Control
+ 
+     Default: ``yes``
+ 
++``--hr-seek-continue=<seconds>``
++    If a precise seek targets a position at most this far ahead of the video
++    already decoded, keep decoding forward to it instead of seeking back to the
++    keyframe before the target and decoding everything from there again. Both
++    show the same frame, the first one at or after the target, but continuing
++    only decodes the frames in between. This makes precise seeking in small
++    forward steps, like dragging a seek bar, fast even with long keyframe
++    intervals. 0 disables it.
++
++    Only seeks during forward playback of a video track can continue. Seeks
++    backward, or further ahead, always seek normally.
++
++    Default: ``2``
++
+ ``--index=<mode>``
+     Controls how to seek in files. Note that if the index is missing from a
+     file, it will be built on the fly by default, so you don't need to change
+diff --git a/options/options.c b/options/options.c
+index ad051d0..b4c8714 100644
+--- a/options/options.c
++++ b/options/options.c
+@@ -887,6 +887,7 @@ static const m_option_t mp_opts[] = {
+         {"no", -1}, {"absolute", 0}, {"yes", 1}, {"always", 1}, {"default", 2})},
+     {"hr-seek-demuxer-offset", OPT_FLOAT(hr_seek_demuxer_offset)},
+     {"hr-seek-framedrop", OPT_BOOL(hr_seek_framedrop)},
++    {"hr-seek-continue", OPT_DOUBLE(hr_seek_continue), M_RANGE(0, 60)},
+     {"autosync", OPT_CHOICE(autosync, {"no", -1}), M_RANGE(0, 10000)},
+ 
+     {"term-osd", OPT_CHOICE(term_osd,
+@@ -1048,6 +1049,7 @@ static const struct MPOpts mp_default_opts = {
+     .chapter_seek_threshold = 5.0,
+     .hr_seek = 2,
+     .hr_seek_framedrop = true,
++    .hr_seek_continue = 2.0,
+     .sync_max_video_change = 1,
+     .sync_max_audio_change = 0.125,
+     .sync_max_factor = 5,
+diff --git a/options/options.h b/options/options.h
+index 205c1fa..02c6192 100644
+--- a/options/options.h
++++ b/options/options.h
+@@ -274,6 +274,7 @@ typedef struct MPOpts {
+     int hr_seek;
+     float hr_seek_demuxer_offset;
+     bool hr_seek_framedrop;
++    double hr_seek_continue;
+     double audio_delay;
+     float default_max_pts_correction;
+     int autosync;
+diff --git a/player/core.h b/player/core.h
+index f0124c7..4fb5f3d 100644
+--- a/player/core.h
++++ b/player/core.h
+@@ -410,6 +410,9 @@ typedef struct MPContext {
+ 
+     // used to prevent hanging in some error cases
+     double start_timestamp;
++    // When the video chain last returned a frame while restarting after a
++    // seek. A continuous seek waits for a seek that is still making progress.
++    double restart_frame_time;
+ 
+     // Timestamp from the last time some timing functions read the
+     // current time, in nanoseconds.
+diff --git a/player/playloop.c b/player/playloop.c
+index 0f9d5a9..6b4b425 100644
+--- a/player/playloop.c
++++ b/player/playloop.c
+@@ -238,15 +238,35 @@ void step_frame_mute(struct MPContext *mpctx, bool mute)
+ }
+ 
+ // Clear some playback-related fields on file loading or after seeks.
+-void reset_playback_state(struct MPContext *mpctx)
++// keep_decoding: decoders and filters continue from where they are, for a seek
++// that keeps decoding forward instead of seeking the demuxer.
++static void reset_playback_state_ex(struct MPContext *mpctx, bool keep_decoding)
+ {
+-    mp_filter_reset(mpctx->filter_root);
++    struct mp_image *last_frame = NULL;
++    if (keep_decoding) {
++        // Video already returned by the filters is all before the seek
++        // target. Keep the newest frame in case the target is past the end.
++        if (mpctx->num_next_frames) {
++            last_frame = mpctx->next_frames[--mpctx->num_next_frames];
++        } else {
++            last_frame = mpctx->saved_frame;
++            mpctx->saved_frame = NULL;
++        }
++        // Audio past the start clipping that did not reach the AO yet.
++        if (mpctx->ao_chain)
++            mp_filter_reset(mpctx->ao_chain->queue_filter);
++    } else {
++        mp_filter_reset(mpctx->filter_root);
++    }
+ 
+     reset_video_state(mpctx);
++    mpctx->saved_frame = last_frame;
+     reset_audio_state(mpctx);
+-    reset_subtitle_state(mpctx);
++    // Without a demuxer seek nothing would send the subtitles again.
++    if (!keep_decoding)
++        reset_subtitle_state(mpctx);
+ 
+-    if (mpctx->demuxer)
++    if (mpctx->demuxer && !keep_decoding)
+         demux_nav_refresh(mpctx->demuxer);
+ 
+     for (int n = 0; n < mpctx->num_tracks; n++) {
+@@ -280,6 +300,11 @@ void reset_playback_state(struct MPContext *mpctx)
+     update_core_idle_state(mpctx);
+ }
+ 
++void reset_playback_state(struct MPContext *mpctx)
++{
++    reset_playback_state_ex(mpctx, false);
++}
++
+ static double calculate_framestep_pts(MPContext *mpctx, double current_time,
+                                       int step_frames)
+ {
+@@ -290,6 +315,49 @@ static double calculate_framestep_pts(MPContext *mpctx, double current_time,
+     return current_time + pts;
+ }
+ 
++// Whether a precise seek to target can keep decoding forward from where the
++// decoders are, instead of seeking the demuxer to the keyframe before target.
++// Both land on the same frame, the first one at or after target, but this
++// does not decode everything from that keyframe up to here again.
++static bool hr_seek_can_continue(struct MPContext *mpctx, double target)
++{
++    struct MPOpts *opts = mpctx->opts;
++    struct vo_chain *vo_c = mpctx->vo_chain;
++    struct ao_chain *ao_c = mpctx->ao_chain;
++
++    if (opts->hr_seek_continue <= 0 || opts->play_dir != 1 ||
++        mpctx->play_dir != 1 || !vo_c || vo_c->is_coverart ||
++        vo_c->is_sparse || mpctx->lavfi || mpctx->disc_nav ||
++        mpctx->encode_lavc_ctx || mpctx->demuxer->ts_resets_possible)
++        return false;
++
++    // The video decoder has to be still running.
++    if (mpctx->video_status >= STATUS_DRAINING ||
++        vo_c->filter->got_output_eof || mpctx->hrseek_lastframe ||
++        mpctx->hrseek_backstep)
++        return false;
++
++    // Newest frame the video filters returned; decoding continues after it.
++    double pos = mpctx->video_pts;
++    if (mpctx->num_next_frames) {
++        pos = mpctx->next_frames[mpctx->num_next_frames - 1]->pts;
++    } else if (mpctx->saved_frame) {
++        pos = mpctx->saved_frame->pts;
++    }
++    if (pos == MP_NOPTS_VALUE || target - .005 <= pos ||
++        target - pos > opts->hr_seek_continue)
++        return false;
++
++    // Audio decoding continues too, so audio sent towards the AO must not have
++    // passed the target yet.
++    if (ao_c && (mpctx->audio_status >= STATUS_DRAINING || ao_c->out_eof ||
++                 (ao_c->last_out_pts != MP_NOPTS_VALUE &&
++                  ao_c->last_out_pts > target)))
++        return false;
++
++    return true;
++}
++
+ static void mp_seek(MPContext *mpctx, struct seek_params seek)
+ {
+     struct MPOpts *opts = mpctx->opts;
+@@ -339,6 +407,10 @@ static void mp_seek(MPContext *mpctx, struct seek_params seek)
+          (opts->hr_seek >= 0 && seek.type == MPSEEK_ABSOLUTE) ||
+          (opts->hr_seek == 2 && (!mpctx->vo_chain || mpctx->vo_chain->is_sparse)));
+ 
++    bool keep_decoding = hr_seek && !hr_seek_very_exact &&
++                         !(seek.flags & MPSEEK_FLAG_NOFLUSH) &&
++                         hr_seek_can_continue(mpctx, seek_pts);
++
+     // Under certain circumstances, prefer SEEK_FACTOR.
+     if (seek.type == MPSEEK_FACTOR && !hr_seek &&
+         (mpctx->demuxer->ts_resets_possible || seek_pts == MP_NOPTS_VALUE))
+@@ -378,7 +450,7 @@ static void mp_seek(MPContext *mpctx, struct seek_params seek)
+ 
+     demux_flags |= SEEK_BLOCK;
+ 
+-    if (!demux_seek(mpctx->demuxer, demux_pts, demux_flags)) {
++    if (!keep_decoding && !demux_seek(mpctx->demuxer, demux_pts, demux_flags)) {
+         if (!mpctx->demuxer->seekable) {
+             MP_ERR(mpctx, "Cannot seek in this stream.\n");
+             MP_ERR(mpctx, "You can force it with '--force-seekable=yes'.\n");
+@@ -389,7 +461,7 @@ static void mp_seek(MPContext *mpctx, struct seek_params seek)
+     mpctx->play_dir = play_dir;
+ 
+     // Seek external, extra files too:
+-    for (int t = 0; t < mpctx->num_tracks; t++) {
++    for (int t = 0; t < mpctx->num_tracks && !keep_decoding; t++) {
+         struct track *track = mpctx->tracks[t];
+         if (track->selected && track->is_external && track->demuxer) {
+             double main_new_pos = demux_pts;
+@@ -405,7 +477,7 @@ static void mp_seek(MPContext *mpctx, struct seek_params seek)
+     if (!(seek.flags & MPSEEK_FLAG_NOFLUSH))
+         clear_audio_output_buffers(mpctx);
+ 
+-    reset_playback_state(mpctx);
++    reset_playback_state_ex(mpctx, keep_decoding);
+ 
+     demux_block_reading(mpctx->demuxer, false);
+     for (int t = 0; t < mpctx->num_tracks; t++) {
+@@ -426,9 +498,10 @@ static void mp_seek(MPContext *mpctx, struct seek_params seek)
+         // allow decoder to drop frames before hrseek_pts
+         bool hrseek_framedrop = !hr_seek_very_exact && opts->hr_seek_framedrop;
+ 
+-        MP_VERBOSE(mpctx, "hr-seek, skipping to %f%s%s\n", mpctx->hrseek_pts,
++        MP_VERBOSE(mpctx, "hr-seek, skipping to %f%s%s%s\n", mpctx->hrseek_pts,
+                    hrseek_framedrop ? "" : " (no framedrop)",
+-                   mpctx->hrseek_backstep ? " (backstep)" : "");
++                   mpctx->hrseek_backstep ? " (backstep)" : "",
++                   keep_decoding ? " (continuing decoding)" : "");
+ 
+         for (int n = 0; n < mpctx->num_tracks; n++) {
+             struct track *track = mpctx->tracks[n];
+@@ -506,10 +579,20 @@ void execute_queued_seek(struct MPContext *mpctx)
+             mpctx->start_timestamp = -1e9;
+         // If the user seeks continuously (keeps arrow key down) try to finish
+         // showing a frame from one location before doing another seek (instead
+-        // of never updating the screen).
+-        if ((mpctx->seek.flags & MPSEEK_FLAG_DELAY) &&
+-            mp_time_sec() - mpctx->start_timestamp < 0.3)
++        // of never updating the screen). A seek gets 0.3s, or up to 1s while
++        // the video decoder keeps returning frames for it: precise seeks that
++        // need longer would otherwise be replaced before ever showing a frame.
++        double delay_until = mpctx->start_timestamp + 0.3;
++        if (mpctx->restart_frame_time >= mpctx->start_timestamp) {
++            delay_until = MPMAX(delay_until,
++                                MPMIN(mpctx->restart_frame_time + 0.3,
++                                      mpctx->start_timestamp + 1.0));
++        }
++        double now = mp_time_sec();
++        if ((mpctx->seek.flags & MPSEEK_FLAG_DELAY) && now < delay_until)
+         {
++            // Check again when the time is up, even if nothing else happens.
++            mp_set_timeout(mpctx, delay_until - now);
+             // Wait until a video frame is available and has been shown.
+             if (mpctx->video_status < STATUS_PLAYING)
+                 return;
+diff --git a/player/video.c b/player/video.c
+index a4fb7e6..ef75186 100644
+--- a/player/video.c
++++ b/player/video.c
+@@ -553,6 +553,8 @@ static int video_output_image(struct MPContext *mpctx, bool *logical_eof)
+             return VD_ERROR;
+         }
+         if (img) {
++            if (mpctx->video_status == STATUS_SYNCING)
++                mpctx->restart_frame_time = mp_time_sec();
+             double endpts = get_play_end_pts(mpctx);
+             if (endpts != MP_NOPTS_VALUE)
+                 endpts *= mpctx->play_dir;
