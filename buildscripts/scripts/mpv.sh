@@ -49,8 +49,8 @@ if ! git apply --reverse --check ../../patches/mpv_android_timer_fallback.patch 
 	git apply ../../patches/mpv_android_timer_fallback.patch
 fi
 
-if ! git apply --reverse --check ../../patches/mpv_hrseek_framedrop_margin.patch 2>/dev/null; then
-	git apply ../../patches/mpv_hrseek_framedrop_margin.patch
+if ! git apply --reverse --check ../../patches/mpv_precise_scrubbing.patch 2>/dev/null; then
+	git apply ../../patches/mpv_precise_scrubbing.patch
 fi
 
 # The crossfade patch changes code the skip silence patch adds, so it only
