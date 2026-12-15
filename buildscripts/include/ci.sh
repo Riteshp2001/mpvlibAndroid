@@ -53,6 +53,37 @@ resolve_ci_commit() {
 	printf '%s\n' "$commit" | tr '[:upper:]' '[:lower:]'
 }
 
+resolve_mpv_commit() {
+	local configured_commit=$1 repository=$2 ref=$3 result hash name
+	local branch_commit= tag_commit= peeled_commit= commit
+	if [[ -n "$configured_commit" ]]; then
+		resolve_ci_commit "$configured_commit" "$repository" "$ref" mpv
+		return
+	fi
+	result=$(git ls-remote --exit-code "$repository" \
+		"refs/heads/$ref" "refs/tags/$ref" "refs/tags/$ref^{}") || {
+		echo "Failed to resolve mpv ref $ref from $repository." >&2
+		return 1
+	}
+	while read -r hash name; do
+		case "$name" in
+			"refs/heads/$ref") branch_commit=$hash ;;
+			"refs/tags/$ref") tag_commit=$hash ;;
+			"refs/tags/$ref^{}") peeled_commit=$hash ;;
+		esac
+	done <<< "$result"
+	if [[ -n "$branch_commit" && -n "$tag_commit" ]]; then
+		echo "mpv ref $ref is ambiguous: both a branch and tag exist." >&2
+		return 1
+	fi
+	commit=${branch_commit:-${peeled_commit:-$tag_commit}}
+	if [[ -z "$commit" ]]; then
+		echo "mpv ref $ref does not resolve to a commit." >&2
+		return 1
+	fi
+	resolve_ci_commit "$commit" "$repository" "$ref" mpv
+}
+
 fetch_prefix() {
 	if [[ "$CACHE_MODE" == folder ]]; then
 		local text=
@@ -149,11 +180,61 @@ install_libplacebo() (
 	done
 )
 
+verify_build_outputs() {
+	local aar=../app/build/outputs/aar/app-release.aar
+	local file abi library entries
+	local abis=(armeabi-v7a arm64-v8a)
+	if [ "$ENABLE_X86_ARCH" = "true" ]; then
+		abis+=(x86 x86_64)
+	fi
+	for file in \
+		"$aar" \
+		../build/renderer-sdk/files.sha256 \
+		../build/renderer-sdk/provenance.properties \
+		"build/bdj/libbluray-j2se-${v_libbluray}.jar" \
+		"build/bdj/libbluray-awt-j2se-${v_libbluray}.jar" \
+		prefix/armv7l/lib/libbluray.a prefix/armv7l/lib/libfreetype.a \
+		prefix/arm64/lib/libbluray.a prefix/arm64/lib/libfreetype.a; do
+		if [[ ! -s "$file" ]]; then
+			echo "Missing or empty FongMi build output: $file" >&2
+			return 1
+		fi
+	done
+	if ! unzip -tqq "$aar" || ! entries=$(unzip -Z -1 "$aar"); then
+		echo "FongMi AAR is invalid: $aar" >&2
+		return 1
+	fi
+	for abi in "${abis[@]}"; do
+		for library in libmpv.so libplayer.so libffmpeg.so; do
+			if ! grep -Fxq "jni/$abi/$library" <<< "$entries"; then
+				echo "FongMi AAR is missing jni/$abi/$library." >&2
+				return 1
+			fi
+		done
+	done
+	if ! (set -o pipefail; unzip -p "$aar" assets/cacert.pem | cmp - ../app/src/main/assets/cacert.pem); then
+		echo "FongMi AAR certificate bundle does not match the source." >&2
+		return 1
+	fi
+	if ! (cd ../build/renderer-sdk && sha256sum --status -c files.sha256); then
+		echo "FongMi renderer SDK checksum verification failed." >&2
+		return 1
+	fi
+	if [[ -z "${MPV_GIT_COMMIT:-}" || -z "${LIBPLACEBO_GIT_COMMIT:-}" ]] ||
+		! grep -Fxq "mpv-motion.commit=$MPV_GIT_COMMIT" ../build/renderer-sdk/provenance.properties ||
+		! grep -Fxq "libplacebo.commit=$LIBPLACEBO_GIT_COMMIT" ../build/renderer-sdk/provenance.properties; then
+		echo "FongMi renderer SDK source revisions do not match the build." >&2
+		return 1
+	fi
+}
+
 export WGET="wget --progress=bar:force"
 : "${MPV_GIT_URL:=https://github.com/FongMi/mpv.git}"
 : "${MPV_GIT_REF:=fongmi}"
 
 if [[ "$1" == export || "$1" == install ]]; then
+	MPV_GIT_COMMIT=$(resolve_mpv_commit \
+		"${MPV_GIT_COMMIT:-}" "$MPV_GIT_URL" "$MPV_GIT_REF")
 	FFMPEG_GIT_COMMIT=$(resolve_ci_commit \
 		"${FFMPEG_GIT_COMMIT:-}" "$ffmpeg_repository" "$v_ci_ffmpeg" FFmpeg)
 	DAV1D_GIT_COMMIT=$(resolve_ci_commit \
@@ -163,13 +244,20 @@ if [[ "$1" == export || "$1" == install ]]; then
 	LIBPLACEBO_GIT_COMMIT=$(resolve_ci_commit \
 		"${LIBPLACEBO_GIT_COMMIT:-}" "$libplacebo_repository" \
 		"$v_ci_libplacebo" libplacebo)
-	export FFMPEG_GIT_COMMIT DAV1D_GIT_COMMIT LIBASS_GIT_COMMIT
+	export MPV_GIT_COMMIT FFMPEG_GIT_COMMIT DAV1D_GIT_COMMIT LIBASS_GIT_COMMIT
 	export LIBPLACEBO_GIT_COMMIT
+	freetype_archive="sources/freetype-${v_freetype}.tar.gz"
+	if [[ ! -s "$freetype_archive" ]]; then
+		echo "Missing Freetype archive: $freetype_archive" >&2
+		exit 1
+	fi
+	freetype_sha=$(sha256sum "$freetype_archive")
 	native_source_id=$(printf '%s\n' \
 		"ffmpeg=$FFMPEG_GIT_COMMIT" \
 		"uavs3d=$v_ci_uavs3d" \
 		"dav1d=$DAV1D_GIT_COMMIT" \
-		"libass=$LIBASS_GIT_COMMIT" | sha256sum)
+		"libass=$LIBASS_GIT_COMMIT" \
+		"freetype=$freetype_sha" | sha256sum)
 	native_source_id=${native_source_id%%[[:space:]]*}
 	if [[ ! "$native_source_id" =~ ^[0-9a-f]{64}$ ]]; then
 		echo "Failed to compute native source cache identifier." >&2
@@ -178,7 +266,7 @@ if [[ "$1" == export || "$1" == install ]]; then
 	prefix_recipe_manifest=$(
 		for recipe in buildall.sh include/*.sh include/*.py patches/*.patch scripts/*.sh; do
 			case "$recipe" in
-				include/ci.sh|scripts/libplacebo.sh|scripts/mpv.sh|scripts/mpv-android.sh)
+				include/ci.sh|scripts/libplacebo.sh|scripts/mpv.sh|scripts/mpv-android.sh|scripts/write_versions.sh|patches/mpv_*.patch)
 					continue ;;
 			esac
 			sha256sum "$recipe" || exit 1
@@ -203,10 +291,32 @@ if [[ "$1" == export || "$1" == install ]]; then
 	libplacebo_cache_identifier=$(printf '%s\n' "$ci_cache_identifier" \
 		"$LIBPLACEBO_GIT_COMMIT" "$libplacebo_recipe" | sha256sum)
 	libplacebo_cache_identifier="prefix-libplacebo-${libplacebo_cache_identifier%%[[:space:]]*}-abi-${ci_arch_tag}.tgz"
+	source_commit=$(git -C .. rev-parse --verify 'HEAD^{commit}') || {
+		echo "Failed to resolve the FongMi source commit." >&2
+		exit 1
+	}
+	source_changes=$(set -o pipefail; git -C .. diff --binary HEAD | sha256sum) || {
+		echo "Failed to fingerprint FongMi source changes." >&2
+		exit 1
+	}
+	aar_cache_identifier=$(printf '%s\n' \
+		"schema=fongmi-outputs-v1" \
+		"source=$source_commit" \
+		"changes=$source_changes" \
+		"mpv=$MPV_GIT_URL@$MPV_GIT_COMMIT" \
+		"mpv_ref=$MPV_GIT_REF" \
+		"libplacebo_repository=$libplacebo_repository" \
+		"prefix=$ci_cache_identifier" \
+		"libplacebo=$libplacebo_cache_identifier" \
+		"version=$(./version.sh name)" \
+		"version_code=$(./version.sh code)" \
+		"runner_image=${ImageVersion:-unknown}" | sha256sum)
+	aar_cache_identifier=${aar_cache_identifier%%[[:space:]]*}
 fi
 
 if [ "$1" = "export" ]; then
 	# Export the exact native source revisions used by the cache and build steps.
+	echo "MPV_GIT_COMMIT=$MPV_GIT_COMMIT"
 	echo "FFMPEG_GIT_COMMIT=$FFMPEG_GIT_COMMIT"
 	echo "UAVS3D_GIT_COMMIT=$v_ci_uavs3d"
 	echo "DAV1D_GIT_COMMIT=$DAV1D_GIT_COMMIT"
@@ -214,6 +324,7 @@ if [ "$1" = "export" ]; then
 	echo "LIBPLACEBO_GIT_COMMIT=$LIBPLACEBO_GIT_COMMIT"
 	echo "CACHE_IDENTIFIER=$ci_cache_identifier"
 	echo "LIBPLACEBO_CACHE_IDENTIFIER=$libplacebo_cache_identifier"
+	echo "AAR_CACHE_IDENTIFIER=$aar_cache_identifier"
 	exit 0
 elif [ "$1" = "install" ]; then
 	# install deps
@@ -233,6 +344,10 @@ elif [ "$1" = "install" ]; then
 		git -C deps/mpv fetch --depth 1 origin "$MPV_GIT_REF"
 		git -C deps/mpv reset --hard FETCH_HEAD
 	fi
+	if [[ $(git -C deps/mpv rev-parse --verify 'HEAD^{commit}') != "$MPV_GIT_COMMIT" ]]; then
+		echo "mpv source revision changed after cache resolution; retry the build." >&2
+		exit 1
+	fi
 
 	msg "Trying to fetch existing prefix"
 	rm -rf prefix
@@ -241,6 +356,9 @@ elif [ "$1" = "install" ]; then
 		build_prefix
 	fi
 	install_libplacebo
+	exit 0
+elif [ "$1" = "verify-outputs" ]; then
+	verify_build_outputs || exit 1
 	exit 0
 elif [ "$1" = "build" ]; then
 	# run build

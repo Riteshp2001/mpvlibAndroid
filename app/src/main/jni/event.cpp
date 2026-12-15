@@ -1,4 +1,6 @@
+#include <future>
 #include <jni.h>
+#include <utility>
 
 #include <mpv/client.h>
 
@@ -134,11 +136,14 @@ static void finishShutdown(JNIEnv *env, bool force)
 
 void *event_thread(void *arg)
 {
+    JavaVM *const vm = g_vm;
     JNIEnv *env = NULL;
-    acquire_jni_env(g_vm, &env);
-    if (!env) {
-        ALOGE("failed to acquire java env");
-        return NULL;
+    {
+        auto attached = std::move(*static_cast<std::promise<bool> *>(arg));
+        const bool ready = acquire_jni_env(vm, &env) && env;
+        attached.set_value(ready);
+        if (!ready)
+            return NULL;
     }
 
     while (1) {
@@ -190,7 +195,7 @@ void *event_thread(void *arg)
     }
 
 done:
-    g_vm->DetachCurrentThread();
+    vm->DetachCurrentThread();
 
     return NULL;
 }

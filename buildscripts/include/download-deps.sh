@@ -86,15 +86,26 @@ if [ ! -d mbedtls ]; then
 fi
 
 # dav1d
+if [ "$IN_CI" -eq 1 ]; then
+	: "${DAV1D_GIT_COMMIT:?DAV1D_GIT_COMMIT must be set in CI}"
+fi
 if [ ! -d dav1d ]; then
 	if [ "$IN_CI" -eq 1 ]; then
-		: "${DAV1D_GIT_COMMIT:?DAV1D_GIT_COMMIT must be set in CI}"
 		clone_ci_commit \
 			"${DAV1D_GIT_URL:-https://github.com/videolan/dav1d}" \
 			"$DAV1D_GIT_COMMIT" dav1d
 	else
 		git clone --branch "$v_ci_dav1d" \
 			"${DAV1D_GIT_URL:-https://github.com/videolan/dav1d}" dav1d
+	fi
+fi
+
+if [ "$IN_CI" -eq 1 ]; then
+	if [ ! -e dav1d/.git ] ||
+		! actual_commit=$(git -C dav1d rev-parse --verify 'HEAD^{commit}') ||
+		[[ "$actual_commit" != "$DAV1D_GIT_COMMIT" ]]; then
+		echo "dav1d source revision does not match DAV1D_GIT_COMMIT." >&2
+		exit 1
 	fi
 fi
 

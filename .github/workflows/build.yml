@@ -72,7 +72,22 @@ jobs:
         run: |
           buildscripts/include/ci.sh export >> "$GITHUB_ENV"
 
+      - name: Restore FongMi build outputs
+        id: fongmi-output-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            app/build/outputs/aar/app-release.aar
+            build/renderer-sdk/
+            buildscripts/build/bdj/*.jar
+            buildscripts/prefix/armv7l/lib/libbluray.a
+            buildscripts/prefix/armv7l/lib/libfreetype.a
+            buildscripts/prefix/arm64/lib/libbluray.a
+            buildscripts/prefix/arm64/lib/libfreetype.a
+          key: fongmi-outputs-${{ runner.os }}-${{ env.AAR_CACHE_IDENTIFIER }}
+
       - name: Restore Android SDK cache
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         id: android-sdk-cache
         uses: actions/cache/restore@v6
         with:
@@ -82,6 +97,7 @@ jobs:
             android-sdk-${{ runner.os }}-
 
       - name: Restore native prefix cache
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         id: native-prefix-cache
         uses: actions/cache/restore@v6
         with:
@@ -91,6 +107,7 @@ jobs:
             native-prefix-${{ runner.os }}-
 
       - name: Restore libplacebo cache
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         id: libplacebo-cache
         uses: actions/cache/restore@v6
         with:
@@ -98,6 +115,7 @@ jobs:
           key: libplacebo-${{ runner.os }}-${{ env.LIBPLACEBO_CACHE_IDENTIFIER }}
 
       - name: Restore ccache
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         id: ccache-cache
         uses: actions/cache/restore@v6
         with:
@@ -133,43 +151,47 @@ jobs:
             wget
 
       - name: Install Python build dependencies
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         run: |
           python3 -m pip install --upgrade pip
           python3 -m pip install --upgrade meson jinja2 jsonschema
 
       - name: Download and restore native dependencies
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         run: |
           set -euxo pipefail
           mkdir -p "$CACHE_FOLDER" "$LIBPLACEBO_CACHE_FOLDER"
           buildscripts/include/ci.sh install
 
       - name: Save Android SDK cache
-        if: steps.android-sdk-cache.outputs.cache-hit != 'true'
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true' && steps.android-sdk-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: buildscripts/sdk/
           key: android-sdk-${{ runner.os }}-${{ hashFiles('buildscripts/include/depinfo.sh', 'buildscripts/include/download-sdk.sh') }}
 
       - name: Save native prefix cache
-        if: steps.native-prefix-cache.outputs.cache-hit != 'true'
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true' && steps.native-prefix-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: gh-cache/
           key: native-prefix-${{ runner.os }}-${{ env.CACHE_IDENTIFIER }}
 
       - name: Save libplacebo cache
-        if: steps.libplacebo-cache.outputs.cache-hit != 'true'
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true' && steps.libplacebo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: gh-libplacebo-cache/
           key: libplacebo-${{ runner.os }}-${{ env.LIBPLACEBO_CACHE_IDENTIFIER }}
 
       - name: Show ccache stats before build
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         run: |
           ccache --zero-stats || true
           ccache --show-stats || true
 
       - name: Build AAR for all Android architectures
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         run: |
           set -euxo pipefail
 
@@ -187,16 +209,36 @@ jobs:
           ./buildall.sh -n mpv-android
 
       - name: Export renderer SDK
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         run: buildscripts/export-renderer-sdk.sh
 
       - name: Setup Java 8 for BD-J
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         uses: actions/setup-java@v6
         with:
           java-version: "8"
           distribution: temurin
 
       - name: Build matching BD-J jars
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         run: bash buildscripts/build-bdj-jars.sh
+
+      - name: Verify FongMi build outputs
+        run: buildscripts/include/ci.sh verify-outputs
+
+      - name: Save FongMi build outputs
+        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            app/build/outputs/aar/app-release.aar
+            build/renderer-sdk/
+            buildscripts/build/bdj/*.jar
+            buildscripts/prefix/armv7l/lib/libbluray.a
+            buildscripts/prefix/armv7l/lib/libfreetype.a
+            buildscripts/prefix/arm64/lib/libbluray.a
+            buildscripts/prefix/arm64/lib/libfreetype.a
+          key: fongmi-outputs-${{ runner.os }}-${{ env.AAR_CACHE_IDENTIFIER }}
 
       - name: Upload BD-J artifacts
         uses: actions/upload-artifact@v7
@@ -218,12 +260,12 @@ jobs:
           if-no-files-found: error
 
       - name: Show ccache stats after build
-        if: always()
+        if: always() && steps.fongmi-output-cache.outputs.cache-hit != 'true'
         run: |
           ccache --show-stats || true
 
       - name: Save ccache
-        if: always() && steps.ccache-cache.outputs.cache-hit != 'true'
+        if: always() && steps.fongmi-output-cache.outputs.cache-hit != 'true' && steps.ccache-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: .ccache/

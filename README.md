@@ -113,6 +113,10 @@ sudo apt install openjdk-17-jdk ninja-build cmake autoconf automake \
 
 Output: `app/build/outputs/aar/app-release.aar`
 
+GitHub Actions reuses FongMi AAR and support-package outputs only when the
+source, version, native dependency revisions, and runner image match. Otherwise,
+it rebuilds using the available dependency caches.
+
 ## Supported ABIs
 
 - `arm64-v8a` (64-bit ARM)
