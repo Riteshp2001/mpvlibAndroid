@@ -2,7 +2,7 @@ diff --git a/video/out/gpu/video.c b/video/out/gpu/video.c
 index 5c0b0fd..3bd278d 100644
 --- a/video/out/gpu/video.c
 +++ b/video/out/gpu/video.c
-@@ -4079,10 +4079,20 @@ static bool pass_upload_image(struct gl_video *p, struct mp_image *mpi, uint64_t
+@@ -4079,10 +4079,26 @@ static bool pass_upload_image(struct gl_video *p, struct mp_image *mpi, uint64_t
          if (ok) {
              if (p->hwdec_deferred && !p->plane_count)
                  init_video_format(p);
@@ -12,6 +12,10 @@ index 5c0b0fd..3bd278d 100644
 +            // would treat the padding as part of the picture, which moves it
 +            // into view on rotated/flipped video and lets scalers filter it
 +            // into the edge pixels. Deferred mappers map their crop instead.
++            // Never claim more image than the texture actually holds, either:
++            // a mapper that fails to attach its image can leave a smaller
++            // texture behind, and texcoords beyond it would smear its edge
++            // texel over the whole picture.
 +            struct mp_image layout = {0};
 +            mp_image_set_params(&layout, &p->image_params);
              struct ra_tex **tex = p->hwdec_mapper->tex;
@@ -19,9 +23,11 @@ index 5c0b0fd..3bd278d 100644
 -                int w = p->hwdec_deferred ? p->image_params.w : tex[n]->params.w;
 -                int h = p->hwdec_deferred ? p->image_params.h : tex[n]->params.h;
 +                int w = p->hwdec_deferred ? p->image_params.w
-+                                          : mp_image_plane_w(&layout, n);
++                                          : MPMIN(mp_image_plane_w(&layout, n),
++                                                  tex[n]->params.w);
 +                int h = p->hwdec_deferred ? p->image_params.h
-+                                          : mp_image_plane_h(&layout, n);
++                                          : MPMIN(mp_image_plane_h(&layout, n),
++                                                  tex[n]->params.h);
                  vimg->planes[n] = (struct texplane){
                      .w = w,
                      .h = h,
