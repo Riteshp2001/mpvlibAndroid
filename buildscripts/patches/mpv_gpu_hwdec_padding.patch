@@ -1,5 +1,5 @@
 diff --git a/video/out/gpu/video.c b/video/out/gpu/video.c
-index 6122e51422..319d95714b 100644
+index 6122e51..a5f01f2 100644
 --- a/video/out/gpu/video.c
 +++ b/video/out/gpu/video.c
 @@ -56,7 +56,7 @@ struct vertex_pt {
@@ -117,7 +117,7 @@ index 6122e51422..319d95714b 100644
  
      if (p->ra->caps & RA_CAP_GATHER) {
          GLSLHF("#define %s_gather(pos, c) (%s_mul * vec4("
-@@ -3881,11 +3933,20 @@ static bool pass_upload_image(struct gl_video *p, struct mp_image *mpi, uint64_t
+@@ -3881,11 +3933,23 @@ static bool pass_upload_image(struct gl_video *p, struct mp_image *mpi, uint64_t
          pass_record(p, &perf);
  
          if (ok) {
@@ -127,7 +127,10 @@ index 6122e51422..319d95714b 100644
 +            // would treat the padding as part of the picture, which shows it
 +            // as a strip of garbage at the bottom/right edge in dumb mode,
 +            // moves it into view on rotated/flipped video, and lets scalers
-+            // filter it into the edge pixels.
++            // filter it into the edge pixels. Never claim more image than the
++            // texture actually holds, either: a mapper that fails to attach
++            // its image can leave a smaller texture behind, and texcoords
++            // beyond it would smear its edge texel over the whole picture.
 +            struct mp_image layout = {0};
 +            mp_image_set_params(&layout, &p->image_params);
              struct ra_tex **tex = p->hwdec_mapper->tex;
@@ -135,8 +138,8 @@ index 6122e51422..319d95714b 100644
                  vimg->planes[n] = (struct texplane){
 -                    .w = tex[n]->params.w,
 -                    .h = tex[n]->params.h,
-+                    .w = mp_image_plane_w(&layout, n),
-+                    .h = mp_image_plane_h(&layout, n),
++                    .w = MPMIN(mp_image_plane_w(&layout, n), tex[n]->params.w),
++                    .h = MPMIN(mp_image_plane_h(&layout, n), tex[n]->params.h),
                      .tex = tex[n],
                      .flipped = p->image_params.vflip,
                  };
