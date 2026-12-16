@@ -34,14 +34,20 @@ if [[ -z "$prefix32" && -z "$prefix64" && -z "$prefix_x64" && -z "$prefix_x86" ]
 	exit 255
 fi
 
-PREFIX32="$prefix32" PREFIX64="$prefix64" PREFIX_X64="$prefix_x64" PREFIX_X86="$prefix_x86" \
-ndk-build -C app/src/main -j$cores
+if [ -n "$MPV_PACKAGE_ONLY" ]; then
+	# Native libraries were restored from the FongMi native cache; only the
+	# AAR packaging below runs, for the current version.
+	echo "Skipping ndk-build because MPV_PACKAGE_ONLY is set."
+else
+	PREFIX32="$prefix32" PREFIX64="$prefix64" PREFIX_X64="$prefix_x64" PREFIX_X86="$prefix_x86" \
+	ndk-build -C app/src/main -j$cores
 
-for abi in armeabi-v7a arm64-v8a x86_64 x86; do
-	if [ -d "app/src/main/libs/$abi" ]; then
-		python3 "$BUILD/include/ffmpeg-shared.py" verify-package "app/src/main/libs/$abi"
-	fi
-done
+	for abi in armeabi-v7a arm64-v8a x86_64 x86; do
+		if [ -d "app/src/main/libs/$abi" ]; then
+			python3 "$BUILD/include/ffmpeg-shared.py" verify-package "app/src/main/libs/$abi"
+		fi
+	done
+fi
 
 if [ -n "$MPV_ANDROID_NATIVE_ONLY" ]; then
 	echo "Skipping Gradle AAR build because MPV_ANDROID_NATIVE_ONLY is set."
@@ -60,6 +66,10 @@ printf '%s\n' \
 	"ndkVersion=$v_ndk_n" "ndkRoot=$ANDROID_NDK_ROOT" >ndk.properties
 
 targets=(assembleDebug)
+if [ -n "$MPV_PACKAGE_ONLY" ]; then
+	# Packaging a cached native build: the debug AAR would only be thrown away.
+	targets=()
+fi
 if [ -z "$DONT_BUILD_RELEASE" ]; then
 	targets+=(assembleRelease)
 fi

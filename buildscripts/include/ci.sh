@@ -35,6 +35,10 @@ resolve_ci_commit() {
 	local result
 	local commit=$configured_commit
 
+	# A full commit SHA in place of the branch name is a pin, used as-is.
+	if [[ -z "$commit" && "$branch" =~ ^[0-9a-fA-F]{40}$ ]]; then
+		commit=$branch
+	fi
 	if [[ -z "$commit" ]]; then
 		result=$(git ls-remote --exit-code "$repository" "refs/heads/$branch") || {
 			echo "Failed to resolve $name branch $branch from $repository." >&2
@@ -291,26 +295,51 @@ if [[ "$1" == export || "$1" == install ]]; then
 	libplacebo_cache_identifier=$(printf '%s\n' "$ci_cache_identifier" \
 		"$LIBPLACEBO_GIT_COMMIT" "$libplacebo_recipe" | sha256sum)
 	libplacebo_cache_identifier="prefix-libplacebo-${libplacebo_cache_identifier%%[[:space:]]*}-abi-${ci_arch_tag}.tgz"
-	source_commit=$(git -C .. rev-parse --verify 'HEAD^{commit}') || {
-		echo "Failed to resolve the FongMi source commit." >&2
+	# Content fingerprint of everything that changes the native build: tracked
+	# app/Gradle sources and buildscripts. The commit SHA and the release
+	# version are deliberately excluded so a version bump or a docs-only commit
+	# reuses the cached native libraries; the AAR is re-packaged for the current
+	# version instead (see MPV_PACKAGE_ONLY in scripts/mpv-android.sh).
+	native_content_manifest=$(
+		git -C .. ls-files app/src app/build.gradle build.gradle settings.gradle buildscripts |
+			grep -v '^buildscripts/sources/' |
+			LC_ALL=C sort |
+			while read -r tracked_file; do
+				# Tracked gitlinks (app/src/main/jniLibs) are directories, not files.
+				[[ -f "../$tracked_file" ]] || continue
+				if [[ "$tracked_file" == "app/build.gradle" ]]; then
+					sed -e '/^version = /d' -e '/versionCode/d' "../$tracked_file" |
+						sha256sum || exit 1
+				else
+					sha256sum "../$tracked_file" || exit 1
+				fi
+			done
+	) || {
+		echo "Failed to fingerprint FongMi native sources." >&2
 		exit 1
 	}
-	source_changes=$(set -o pipefail; git -C .. diff --binary HEAD | sha256sum) || {
-		echo "Failed to fingerprint FongMi source changes." >&2
-		exit 1
-	}
-	aar_cache_identifier=$(printf '%s\n' \
-		"schema=fongmi-outputs-v1" \
-		"source=$source_commit" \
-		"changes=$source_changes" \
+	native_content_id=$(printf '%s\n' "$native_content_manifest" | sha256sum)
+	native_content_id=${native_content_id%%[[:space:]]*}
+	fongmi_native_cache_identifier=$(printf '%s\n' \
+		"schema=fongmi-native-v1" \
+		"content=$native_content_id" \
 		"mpv=$MPV_GIT_URL@$MPV_GIT_COMMIT" \
 		"mpv_ref=$MPV_GIT_REF" \
 		"libplacebo_repository=$libplacebo_repository" \
 		"prefix=$ci_cache_identifier" \
 		"libplacebo=$libplacebo_cache_identifier" \
-		"version=$(./version.sh name)" \
-		"version_code=$(./version.sh code)" \
 		"runner_image=${ImageVersion:-unknown}" | sha256sum)
+	fongmi_native_cache_identifier=${fongmi_native_cache_identifier%%[[:space:]]*}
+	if [[ ! "$fongmi_native_cache_identifier" =~ ^[0-9a-f]{64}$ ]]; then
+		echo "Failed to compute FongMi native cache identifier." >&2
+		exit 1
+	fi
+	fongmi_native_cache_identifier="fongmi-native-${fongmi_native_cache_identifier}-abi-${ci_arch_tag}"
+	aar_cache_identifier=$(printf '%s\n' \
+		"schema=fongmi-outputs-v2" \
+		"native=$fongmi_native_cache_identifier" \
+		"version=$(./version.sh name)" \
+		"version_code=$(./version.sh code)" | sha256sum)
 	aar_cache_identifier=${aar_cache_identifier%%[[:space:]]*}
 fi
 
@@ -324,6 +353,7 @@ if [ "$1" = "export" ]; then
 	echo "LIBPLACEBO_GIT_COMMIT=$LIBPLACEBO_GIT_COMMIT"
 	echo "CACHE_IDENTIFIER=$ci_cache_identifier"
 	echo "LIBPLACEBO_CACHE_IDENTIFIER=$libplacebo_cache_identifier"
+	echo "NATIVE_CACHE_IDENTIFIER=$fongmi_native_cache_identifier"
 	echo "AAR_CACHE_IDENTIFIER=$aar_cache_identifier"
 	exit 0
 elif [ "$1" = "install" ]; then

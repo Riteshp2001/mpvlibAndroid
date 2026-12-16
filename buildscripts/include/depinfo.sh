@@ -76,10 +76,13 @@ dep_mpv_android=(mpv)
 ## for CI workflow
 
 # CI resolves these movable branches to immutable commits before selecting a cache.
+# dav1d and libass are pinned to exact commits (bump deliberately when syncing):
+# tracking their master tips made every upstream micro-commit bust the whole
+# native prefix cache and rebuild every dependency from scratch.
 v_ci_ffmpeg=release-9.1-fongmi
 v_ci_uavs3d=e72f7c34be2f4de725c1ae498e8c4f3559e99b5b
-v_ci_dav1d=master
-v_ci_libass=master
+v_ci_dav1d=39626fd842c9158c36e48bfeac2da1b6c47e8535
+v_ci_libass=e8d515ae1b7021fa2c888daec730b7a90bd6f276
 v_ci_libplacebo=fongmi
 # Bump when this branch's prefix recipe changes without a version change.
 v_ci_prefix=6
