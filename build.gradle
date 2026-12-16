@@ -2,12 +2,14 @@
 buildscript {
     ext.kotlin_version = '2.4.21'
     repositories {
-        // Google-hosted Maven Central mirror first: repo.maven.apache.org
+        // Google Maven first: AGP is only published there, and a 429 from
+        // repo.maven.apache.org aborts resolution instead of falling through.
+        google()
+        // Google-hosted Maven Central mirror second: repo.maven.apache.org
         // rate-limits CI runners (HTTP 429) when resolving AGP/Kotlin plugins.
         maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
-        mavenCentral()
         gradlePluginPortal()
-        google()
+        mavenCentral()
     }
 
     dependencies {
@@ -20,10 +22,10 @@ buildscript {
 
 allprojects {
     repositories {
-        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
-        mavenCentral()
-        gradlePluginPortal()
         google()
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
+        gradlePluginPortal()
+        mavenCentral()
     }
 }
 
