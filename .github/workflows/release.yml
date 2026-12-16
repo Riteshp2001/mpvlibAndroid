@@ -138,7 +138,7 @@ jobs:
       CCACHE_MAXSIZE: 5G
       CCACHE_COMPRESS: "true"
       CCACHE_NOHASHDIR: "true"
-      CCACHE_DISABLE: "true"
+      CCACHE_DISABLE: "false"
 
       GRADLE_OPTS: >-
         -Xmx4G
@@ -190,23 +190,22 @@ jobs:
       - name: Export CI environment variables
         run: buildscripts/include/ci.sh export >> "$GITHUB_ENV"
 
-      - name: Restore FongMi build outputs
+      - name: Restore FongMi native build
         if: matrix.variant == 'mpv-fongmi'
-        id: fongmi-output-cache
+        id: fongmi-native-cache
         uses: actions/cache/restore@v6
         with:
           path: |
-            app/build/outputs/aar/app-release.aar
+            app/src/main/libs/
             build/renderer-sdk/
             buildscripts/build/bdj/*.jar
             buildscripts/prefix/armv7l/lib/libbluray.a
             buildscripts/prefix/armv7l/lib/libfreetype.a
             buildscripts/prefix/arm64/lib/libbluray.a
             buildscripts/prefix/arm64/lib/libfreetype.a
-          key: fongmi-outputs-${{ runner.os }}-${{ env.AAR_CACHE_IDENTIFIER }}
+          key: fongmi-native-${{ runner.os }}-${{ env.NATIVE_CACHE_IDENTIFIER }}
 
       - name: Restore Android SDK cache
-        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         id: android-sdk-cache
         uses: actions/cache/restore@v6
         with:
@@ -216,7 +215,6 @@ jobs:
             android-sdk-${{ runner.os }}-
 
       - name: Restore native prefix cache
-        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         id: native-prefix-cache
         uses: actions/cache/restore@v6
         with:
@@ -226,7 +224,7 @@ jobs:
             native-prefix-${{ runner.os }}-
 
       - name: Restore FongMi libplacebo cache
-        if: matrix.variant == 'mpv-fongmi' && steps.fongmi-output-cache.outputs.cache-hit != 'true'
+        if: matrix.variant == 'mpv-fongmi' && steps.fongmi-native-cache.outputs.cache-hit != 'true'
         id: libplacebo-cache
         uses: actions/cache/restore@v6
         with:
@@ -234,7 +232,7 @@ jobs:
           key: libplacebo-${{ runner.os }}-${{ env.LIBPLACEBO_CACHE_IDENTIFIER }}
 
       - name: Restore ccache
-        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
+        if: steps.fongmi-native-cache.outputs.cache-hit != 'true'
         id: ccache-cache
         uses: actions/cache/restore@v6
         with:
@@ -270,94 +268,99 @@ jobs:
             zip
 
       - name: Install Python build dependencies
-        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
+        if: steps.fongmi-native-cache.outputs.cache-hit != 'true'
         run: |
           python3 -m pip install --upgrade pip
           python3 -m pip install --upgrade meson jinja2 jsonschema
 
       - name: Download and restore native dependencies
-        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
         run: |
           set -euxo pipefail
           mkdir -p "$CACHE_FOLDER" "$LIBPLACEBO_CACHE_FOLDER"
           buildscripts/include/ci.sh install
 
       - name: Save Android SDK cache
-        if: steps.fongmi-output-cache.outputs.cache-hit != 'true' && steps.android-sdk-cache.outputs.cache-hit != 'true'
+        if: steps.android-sdk-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: buildscripts/sdk/
           key: android-sdk-${{ runner.os }}-${{ hashFiles('buildscripts/include/depinfo.sh', 'buildscripts/include/download-sdk.sh') }}
 
       - name: Save native prefix cache
-        if: steps.fongmi-output-cache.outputs.cache-hit != 'true' && steps.native-prefix-cache.outputs.cache-hit != 'true'
+        if: steps.native-prefix-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: gh-cache/
           key: native-prefix-${{ runner.os }}-${{ env.CACHE_IDENTIFIER }}
 
       - name: Save FongMi libplacebo cache
-        if: matrix.variant == 'mpv-fongmi' && steps.fongmi-output-cache.outputs.cache-hit != 'true' && steps.libplacebo-cache.outputs.cache-hit != 'true'
+        if: matrix.variant == 'mpv-fongmi' && steps.fongmi-native-cache.outputs.cache-hit != 'true' && steps.libplacebo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: gh-libplacebo-cache/
           key: libplacebo-${{ runner.os }}-${{ env.LIBPLACEBO_CACHE_IDENTIFIER }}
 
       - name: Build release AAR for all Android architectures
-        if: steps.fongmi-output-cache.outputs.cache-hit != 'true'
+        env:
+          FONGMI_NATIVE_CACHE_HIT: ${{ steps.fongmi-native-cache.outputs.cache-hit }}
         run: |
           set -euxo pipefail
           unset ANDROID_SDK_ROOT
           cd buildscripts
 
           source include/build_config.sh
-          arches=(armv7l arm64)
-          [ "$ENABLE_X86_ARCH" = "true" ] && arches+=(x86 x86_64)
-          for arch in "${arches[@]}"; do
-            ./buildall.sh --arch "$arch" -n mpv
-          done
+          if [ "$FONGMI_NATIVE_CACHE_HIT" = "true" ]; then
+            # FongMi native libraries came from the cache; package the AAR only.
+            MPV_PACKAGE_ONLY=1 ./buildall.sh -n mpv-android
+          else
+            arches=(armv7l arm64)
+            [ "$ENABLE_X86_ARCH" = "true" ] && arches+=(x86 x86_64)
+            for arch in "${arches[@]}"; do
+              ./buildall.sh --arch "$arch" -n mpv
+            done
 
-          ./buildall.sh -n mpv-android
+            ./buildall.sh -n mpv-android
+          fi
 
       - name: Export FongMi renderer SDK
-        if: matrix.variant == 'mpv-fongmi' && steps.fongmi-output-cache.outputs.cache-hit != 'true'
+        if: matrix.variant == 'mpv-fongmi' && steps.fongmi-native-cache.outputs.cache-hit != 'true'
         run: buildscripts/export-renderer-sdk.sh
 
       - name: Setup Java 8 for FongMi BD-J
-        if: matrix.variant == 'mpv-fongmi' && steps.fongmi-output-cache.outputs.cache-hit != 'true'
+        if: matrix.variant == 'mpv-fongmi' && steps.fongmi-native-cache.outputs.cache-hit != 'true'
         uses: actions/setup-java@v6
         with:
           java-version: "8"
           distribution: temurin
 
       - name: Build matching FongMi BD-J jars
-        if: matrix.variant == 'mpv-fongmi' && steps.fongmi-output-cache.outputs.cache-hit != 'true'
+        if: matrix.variant == 'mpv-fongmi' && steps.fongmi-native-cache.outputs.cache-hit != 'true'
         run: bash buildscripts/build-bdj-jars.sh
 
       - name: Verify FongMi build outputs
         if: matrix.variant == 'mpv-fongmi'
         run: buildscripts/include/ci.sh verify-outputs
 
-      - name: Save FongMi build outputs
-        if: matrix.variant == 'mpv-fongmi' && steps.fongmi-output-cache.outputs.cache-hit != 'true'
+      - name: Save FongMi native build
+        if: matrix.variant == 'mpv-fongmi' && steps.fongmi-native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |
-            app/build/outputs/aar/app-release.aar
+            app/src/main/libs/
             build/renderer-sdk/
             buildscripts/build/bdj/*.jar
             buildscripts/prefix/armv7l/lib/libbluray.a
             buildscripts/prefix/armv7l/lib/libfreetype.a
             buildscripts/prefix/arm64/lib/libbluray.a
             buildscripts/prefix/arm64/lib/libfreetype.a
-          key: fongmi-outputs-${{ runner.os }}-${{ env.AAR_CACHE_IDENTIFIER }}
+          key: fongmi-native-${{ runner.os }}-${{ env.NATIVE_CACHE_IDENTIFIER }}
 
       - name: Show ccache stats
-        if: always() && steps.fongmi-output-cache.outputs.cache-hit != 'true'
+        if: always() && steps.fongmi-native-cache.outputs.cache-hit != 'true'
         run: ccache --show-stats || true
 
       - name: Save ccache
-        if: always() && steps.fongmi-output-cache.outputs.cache-hit != 'true' && steps.ccache-cache.outputs.cache-hit != 'true'
+        if: always() && steps.fongmi-native-cache.outputs.cache-hit != 'true' && steps.ccache-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: .ccache/

@@ -32,7 +32,7 @@ jobs:
       CCACHE_MAXSIZE: 5G
       CCACHE_COMPRESS: "true"
       CCACHE_NOHASHDIR: "true"
-      CCACHE_DISABLE: "true"
+      CCACHE_DISABLE: "false"
 
       GRADLE_OPTS: >-
         -Xmx4G
