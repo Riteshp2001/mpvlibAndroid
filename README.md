@@ -21,6 +21,7 @@ This library brings the full power of mpv to Android — play any video, generat
 - SOFA HRTF spatial audio through FFmpeg's libmysofa-powered `sofalizer` filter
 - Skip silence like ExoPlayer's, with the `skipsilence` audio filter (`--af=skipsilence`)
 - Crossfades between playlist entries (`--audio-crossfade=<seconds>`), also into files a client loads itself (`--audio-crossfade-next`)
+- Extended playlists behind non-standard URLs (`--demuxer-lavf-hls-hint=yes` supplies the HLS MIME type only after an extended M3U header)
 
 ### 🖼️ Thumbnail Generation
 - Two engines: mpv-based and direct FFmpeg
@@ -46,6 +47,7 @@ This library brings the full power of mpv to Android — play any video, generat
 - Rounded subtitle background boxes (`--sub-back-radius` with `--sub-border-style=background-box`)
 - Decomposed (NFD) Korean subtitles drawn as whole Hangul syllables, not separate jamo
 - AV1 decoding via dav1d
+- Dual MediaCodec Dolby Vision Profile 7 FEL reconstruction in Vulkan (`--android-dovi-fel=<no|require|auto>` with `--demuxer-dovi-profile7=preserve|auto|auto-hdr10`, `--vo=gpu-next --gpu-api=vulkan --hwdec=mediacodec`)
 
 ### ⚡ Modern Android API
 - Kotlin-friendly with StateFlow / Flow support
