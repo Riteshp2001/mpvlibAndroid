@@ -30,14 +30,16 @@ case "$android_abi" in
 esac
 
 export ANDROID_NDK_HOME="$DIR/sdk/android-ndk-${v_ndk}"
-export CARGO_NDK_ANDROID_PLATFORM=24
+# Match the other Android libraries and the AAR's minSdk. In particular,
+# 32-bit bionic only exposes fseeko/ftello (used by Lua) from API 24.
+export CARGO_NDK_PLATFORM=24
 
 if ! command -v cargo >/dev/null; then
 	echo "orender: installing Rust toolchain via rustup..." >&2
 	curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 	export PATH="$HOME/.cargo/bin:$PATH"
 fi
-rustup target add "$rust_target" >/dev/null 2>&1 || true
+rustup target add "$rust_target"
 if ! cargo ndk --version >/dev/null 2>&1; then
 	echo "orender: installing cargo-ndk..." >&2
 	cargo install cargo-ndk --locked
