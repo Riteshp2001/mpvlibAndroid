@@ -18,56 +18,19 @@ fi
 # the Android patches below stack on the combined tree (the font_cache and
 # crossfade patch contexts are regenerated against it). liborender is loaded
 # at runtime via dlopen, so no build-time link dependency is needed here.
-for patch in ../../patches/omniphony/*.patch; do
-	if ! git apply --reverse --check "$patch" 2>/dev/null; then
-		git apply "$patch"
-	fi
-done
-
-if ! git apply --reverse --check ../../patches/mpv_video_shaders.patch 2>/dev/null; then
-	git apply ../../patches/mpv_video_shaders.patch
-fi
-
-if ! git apply --reverse --check ../../patches/mpv_android_fdsan_fork.patch 2>/dev/null; then
-	git apply ../../patches/mpv_android_fdsan_fork.patch
-fi
-
-if ! git apply --reverse --check ../../patches/mpv_android_font_cache.patch 2>/dev/null; then
-	git apply ../../patches/mpv_android_font_cache.patch
-fi
-
-if ! git apply --reverse --check ../../patches/mpv_android_video_rect.patch 2>/dev/null; then
-	git apply ../../patches/mpv_android_video_rect.patch
-fi
-
-if ! git apply --reverse --check ../../patches/mpv_android_pause_passthrough.patch 2>/dev/null; then
-	git apply ../../patches/mpv_android_pause_passthrough.patch
-fi
-
-if ! git apply --reverse --check ../../patches/mpv_sub_back_radius.patch 2>/dev/null; then
-	git apply ../../patches/mpv_sub_back_radius.patch
-fi
-
-if ! git apply --reverse --check ../../patches/mpv_gpu_hwdec_padding.patch 2>/dev/null; then
-	git apply ../../patches/mpv_gpu_hwdec_padding.patch
-fi
-
-if ! git apply --reverse --check ../../patches/mpv_android_timer_fallback.patch 2>/dev/null; then
-	git apply ../../patches/mpv_android_timer_fallback.patch
-fi
-
-if ! git apply --reverse --check ../../patches/mpv_precise_scrubbing.patch 2>/dev/null; then
-	git apply ../../patches/mpv_precise_scrubbing.patch
-fi
-
-# The crossfade patch changes code the skip silence patch adds, so it only
-# reverts cleanly on its own once both are applied.
-if ! git apply --reverse --check ../../patches/mpv_audio_crossfade.patch 2>/dev/null; then
-	if ! git apply --reverse --check ../../patches/mpv_audio_skip_silence.patch 2>/dev/null; then
-		git apply ../../patches/mpv_audio_skip_silence.patch
-	fi
-	git apply ../../patches/mpv_audio_crossfade.patch
-fi
+bash "$DIR/include/apply-mpv-patches.sh" \
+	../../patches/omniphony/*.patch \
+	../../patches/mpv_video_shaders.patch \
+	../../patches/mpv_android_fdsan_fork.patch \
+	../../patches/mpv_android_font_cache.patch \
+	../../patches/mpv_android_video_rect.patch \
+	../../patches/mpv_android_pause_passthrough.patch \
+	../../patches/mpv_sub_back_radius.patch \
+	../../patches/mpv_gpu_hwdec_padding.patch \
+	../../patches/mpv_android_timer_fallback.patch \
+	../../patches/mpv_precise_scrubbing.patch \
+	../../patches/mpv_audio_skip_silence.patch \
+	../../patches/mpv_audio_crossfade.patch
 
 # Android provides Vulkan, but no pkgconfig file.
 mkdir -p "$prefix_dir"/lib/pkgconfig
