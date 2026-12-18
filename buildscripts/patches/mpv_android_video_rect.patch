@@ -1,8 +1,8 @@
 diff --git a/DOCS/man/input.rst b/DOCS/man/input.rst
-index 5509b6bba2..e0cadf36e7 100644
+index 64de06a85..42f2a5745 100644
 --- a/DOCS/man/input.rst
 +++ b/DOCS/man/input.rst
-@@ -4004,6 +4004,16 @@ Property list
+@@ -4043,6 +4043,16 @@ Property list
      same Surface. A layout resize can reuse that submission until video reset or
      reconfiguration; codec source dimensions are independent of View dimensions.
  
@@ -20,10 +20,10 @@ index 5509b6bba2..e0cadf36e7 100644
      Contains introspection about the VO's active render passes and their
      execution times. Not implemented by all VOs.
 diff --git a/player/command.c b/player/command.c
-index 8c04db2b2e..c8dbff7545 100644
+index c1a5ef798..6ff14987a 100644
 --- a/player/command.c
 +++ b/player/command.c
-@@ -3187,6 +3187,21 @@ static int mp_property_android_surface_frame(void *ctx, struct m_property *prop,
+@@ -3229,6 +3229,21 @@ static int mp_property_android_surface_frame(void *ctx, struct m_property *prop,
  }
  #endif
  
@@ -45,24 +45,25 @@ index 8c04db2b2e..c8dbff7545 100644
  static void get_frame_perf(struct mpv_node *node, struct mp_frame_perf *perf)
  {
      for (int i = 0; i < perf->count; i++) {
-@@ -5026,6 +5041,7 @@ static const struct m_property mp_properties_base[] = {
+@@ -5208,6 +5223,7 @@ static const struct m_property mp_properties_base[] = {
      {"android-video-surface-frame", mp_property_android_surface_frame},
      {"android-gpu-output-switch-supported", mp_property_android_gpu_output_switch},
  #endif
 +    {"android-video-rect", mp_property_android_video_rect},
      {"vo-passes", mp_property_vo_passes},
      {"motion-interpolation-info", mp_property_motion_info},
-     {"perf-info", mp_property_perf_info},
-@@ -5179,7 +5195,7 @@ static const char *const *const mp_event_property_change[] = {
+     {"dolby-vision-fel-active", mp_property_dovi_fel_active},
+@@ -5368,7 +5384,8 @@ static const char *const *const mp_event_property_change[] = {
        "video-dec-params", "osd-dimensions", "hwdec", "hwdec-current", "hwdec-interop",
        "window-id", "track-list", "current-tracks", "current-window-scale",
        "android-video-surface-transform-active", "android-video-surface-frame",
--      "motion-interpolation-info"),
-+      "android-video-rect", "motion-interpolation-info"),
+-      "motion-interpolation-info", "dolby-vision-fel-active", "dolby-vision-fel-info"),
++      "android-video-rect", "motion-interpolation-info",
++      "dolby-vision-fel-active", "dolby-vision-fel-info"),
      E(MPV_EVENT_AUDIO_RECONFIG, "audio-format", "audio-codec", "audio-bitrate",
        "samplerate", "channels", "audio", "volume", "volume-gain", "mute",
        "current-ao", "audio-codec-name", "audio-params", "track-list", "current-tracks",
-@@ -5198,7 +5214,7 @@ static const char *const *const mp_event_property_change[] = {
+@@ -5389,7 +5406,7 @@ static const char *const *const mp_event_property_change[] = {
      E(MP_EVENT_OSD_RESIZE, "osd-width", "osd-height", "osd-par", "osd-dimensions"),
      E(MP_EVENT_WIN_STATE, "display-names", "display-fps", "display-width",
        "display-height", "android-video-surface-transform-active",
@@ -72,10 +73,10 @@ index 8c04db2b2e..c8dbff7545 100644
      E(MP_EVENT_FOCUS, "focused"),
      E(MP_EVENT_AMBIENT_LIGHTING_CHANGED, "ambient-light"),
 diff --git a/video/out/vo.c b/video/out/vo.c
-index fe893d7923..737d7c5f94 100644
+index 93754acae..73bf0bc79 100644
 --- a/video/out/vo.c
 +++ b/video/out/vo.c
-@@ -154,6 +154,7 @@ struct vo_internal {
+@@ -174,6 +174,7 @@ struct vo_internal {
      bool backend_error;
      int queued_events;              // event mask for the user
      int internal_events;            // event mask for us
@@ -83,7 +84,7 @@ index fe893d7923..737d7c5f94 100644
  
      double nominal_vsync_interval;
  
-@@ -1584,6 +1585,32 @@ void vo_get_src_dst_rects(struct vo *vo, struct mp_rect *out_src,
+@@ -1966,6 +1967,32 @@ void vo_get_src_dst_rects(struct vo *vo, struct mp_rect *out_src,
                           out_src, out_dst, out_osd);
  }
  
@@ -117,10 +118,10 @@ index fe893d7923..737d7c5f94 100644
  // (For vo_vdpau, which does its own timing.)
  // num_req_frames set the requested number of requested vo_frame.frames.
 diff --git a/video/out/vo.h b/video/out/vo.h
-index d4183e9a9f..76de072772 100644
+index ba4d86303..1640b744a 100644
 --- a/video/out/vo.h
 +++ b/video/out/vo.h
-@@ -650,6 +650,19 @@ struct mp_osd_res;
+@@ -676,6 +676,19 @@ struct mp_osd_res;
  void vo_get_src_dst_rects(struct vo *vo, struct mp_rect *out_src,
                            struct mp_rect *out_dst, struct mp_osd_res *out_osd);
  
@@ -141,7 +142,7 @@ index d4183e9a9f..76de072772 100644
  
  struct mp_image_params vo_get_current_params(struct vo *vo);
 diff --git a/video/out/vo_mediacodec_embed.c b/video/out/vo_mediacodec_embed.c
-index a466346d0d..6ec1694c59 100644
+index a7d800aac..802fde35b 100644
 --- a/video/out/vo_mediacodec_embed.c
 +++ b/video/out/vo_mediacodec_embed.c
 @@ -15,6 +15,8 @@
