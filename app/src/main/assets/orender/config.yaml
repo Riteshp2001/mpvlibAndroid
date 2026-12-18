@@ -1,0 +1,28 @@
+# Default Omniphony render config for Android (binaural headphone output).
+#
+# Copy to the app's filesDir at first run and point mpv at it:
+#   --ad-orender-config=<filesDir>/orender/config.yaml
+#   --ad-orender-library=<nativeLibraryDir>/liborender.so
+#   --ad-orender-bridge-path=<nativeLibraryDir>/libharletty_dolby_bridge.so:<nativeLibraryDir>/libharletty_dts_bridge.so:<nativeLibraryDir>/libharletty_iamf_bridge.so
+#   --ad=orender
+#
+# Selecting `render.binaural.output_mode: binaural` bypasses the speaker/VBAP
+# chain and renders every input channel (bed + objects) straight to 2-channel
+# stereo through an HRTF. See omniphony-renderer/BINAURAL.md upstream for the
+# full configuration reference.
+render:
+  binaural:
+    output_mode: binaural
+    # Embedded measured KEMAR HRTF — the best generic default.
+    hrir_source: saf
+    # Metres per layout unit; 3 m puts the ring at a room-sized distance.
+    unit_scale_m: 3.0
+    # Shoebox early reflections aid externalisation ("out of the head").
+    reflections:
+      enabled: true
+      level: 0.4
+    # Short late-reverb tail (a small listening room, not a hall).
+    reverb:
+      enabled: true
+      level: 0.2
+      rt60_s: 0.3

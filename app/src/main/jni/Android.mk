@@ -63,6 +63,38 @@ LOCAL_SRC_FILES := $(PREFIX)/lib/libmpv.so
 LOCAL_EXPORT_C_INCLUDES := $(PREFIX)/include
 include $(PREBUILT_SHARED_LIBRARY)
 
+# Omniphony spatial audio: liborender + harletty decoder bridges. libmpv
+# dlopens liborender at runtime (see --ad-orender-library); these prebuilts
+# only exist when orender.sh ran for this ABI, and packaging them into the
+# AAR is what places them in the app's nativeLibraryDir at runtime.
+ifneq (,$(wildcard $(PREFIX)/lib/liborender.so))
+include $(CLEAR_VARS)
+LOCAL_MODULE := orender
+LOCAL_SRC_FILES := $(PREFIX)/lib/liborender.so
+include $(PREBUILT_SHARED_LIBRARY)
+endif
+
+ifneq (,$(wildcard $(PREFIX)/lib/libharletty_dolby_bridge.so))
+include $(CLEAR_VARS)
+LOCAL_MODULE := harletty_dolby_bridge
+LOCAL_SRC_FILES := $(PREFIX)/lib/libharletty_dolby_bridge.so
+include $(PREBUILT_SHARED_LIBRARY)
+endif
+
+ifneq (,$(wildcard $(PREFIX)/lib/libharletty_dts_bridge.so))
+include $(CLEAR_VARS)
+LOCAL_MODULE := harletty_dts_bridge
+LOCAL_SRC_FILES := $(PREFIX)/lib/libharletty_dts_bridge.so
+include $(PREBUILT_SHARED_LIBRARY)
+endif
+
+ifneq (,$(wildcard $(PREFIX)/lib/libharletty_iamf_bridge.so))
+include $(CLEAR_VARS)
+LOCAL_MODULE := harletty_iamf_bridge
+LOCAL_SRC_FILES := $(PREFIX)/lib/libharletty_iamf_bridge.so
+include $(PREBUILT_SHARED_LIBRARY)
+endif
+
 include $(CLEAR_VARS)
 
 LOCAL_MODULE    := libplayer
@@ -79,5 +111,8 @@ LOCAL_SRC_FILES := \
 	thumbnail.cpp
 LOCAL_LDLIBS    := -llog -lGLESv3 -lEGL -latomic -ljnigraphics
 LOCAL_SHARED_LIBRARIES := swscale avcodec avformat avutil mpv
+# orender/bridges intentionally NOT listed here: libmpv dlopens liborender
+# at runtime, so libplayer must not gain DT_NEEDED entries for them. The
+# prebuilt modules above still install into libs/<abi> for AAR packaging.
 
 include $(BUILD_SHARED_LIBRARY)

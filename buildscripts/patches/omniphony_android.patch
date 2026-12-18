@@ -1,0 +1,24 @@
+diff --git a/omniphony-renderer/orender_engine/src/head_tracker/resolve.rs b/omniphony-renderer/orender_engine/src/head_tracker/resolve.rs
+index 67995b5..5b7e311 100644
+--- a/omniphony-renderer/orender_engine/src/head_tracker/resolve.rs
++++ b/omniphony-renderer/orender_engine/src/head_tracker/resolve.rs
+@@ -393,7 +393,9 @@ pub fn resolve_in(
+ /// like one with none; elsewhere every file is a candidate (`.exe` by its
+ /// name).
+ fn may_execute(path: &Path) -> bool {
+-    #[cfg(unix)]
++    // Android's libc bindings lack AT_EACCESS; the head-tracker helper this
++    // gates is a desktop concern, so use the permissive fallback there.
++    #[cfg(all(unix, not(target_os = "android")))]
+     {
+         use std::os::unix::ffi::OsStrExt;
+         let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+@@ -409,7 +411,7 @@ fn may_execute(path: &Path) -> bool {
+             ) == 0
+         }
+     }
+-    #[cfg(not(unix))]
++    #[cfg(any(not(unix), target_os = "android"))]
+     {
+         let _ = path;
+         true

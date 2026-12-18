@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mathieu GRENET <mathieu@mgth.fr>
+Date: Thu, 17 Dec 2026 19:54:21 +0100
+Subject: [PATCH 53/58] ad_orender: decode to PCM in host mode once the output
+ refuses passthrough
+
+With --ad-orender-host-decoder=spdif, a track routed to host mode gets an
+ad_spdif child. When the audio output does not take the bitstream, the
+player falls back to PCM: it clears the wrapper's spdif flag and recreates
+the decoder. The wrapper selects ad_orender again, and the new instance
+read host-decoder from the options alone, so it built the same spdif
+child; the second output init is not a fallback any more and the track
+ended with no sound.
+
+The wrapper now tells an audio decoder that has a control whether a
+bitstream is still allowed (ADCTRL_SET_SPDIF_ALLOWED, right after
+creation, before any packet), and ensure_native_child() uses lavc once it
+is not, as mpv does for --audio-spdif.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ DOCS/man/options.rst        |  4 +++-
+ audio/decode/ad_orender.c   | 25 +++++++++++++++++++++++--
+ filters/f_decoder_wrapper.c |  7 +++++++
+ filters/f_decoder_wrapper.h |  4 ++++
+ 4 files changed, 37 insertions(+), 3 deletions(-)
+
+diff --git a/DOCS/man/options.rst b/DOCS/man/options.rst
+index 16c4e22d2d..3ed220bda2 100644
+--- a/DOCS/man/options.rst
++++ b/DOCS/man/options.rst
+@@ -2334,7 +2334,9 @@ Audio
+ 
+ ``--ad-orender-host-decoder=<lavc|spdif>``
+     In ``host`` mode, decode to PCM with FFmpeg (``lavc``, default) or pass
+-    the compressed stream through to a receiver (``spdif``).
++    the compressed stream through to a receiver (``spdif``). If the audio
++    output does not take the compressed stream, it is decoded to PCM, as with
++    ``--audio-spdif``.
+ 
+ ``--ad=iamf-iec61937``
+     Do not decode an IAMF track: carry it as bursts of a private IEC 61937
+diff --git a/audio/decode/ad_orender.c b/audio/decode/ad_orender.c
+index 2390319737..e11522472e 100644
+--- a/audio/decode/ad_orender.c
++++ b/audio/decode/ad_orender.c
+@@ -179,6 +179,7 @@ struct priv {
+     size_t iamf_config_len;
+     bool iamf_config_pending;
+     int host_decoder_idx;       // HOST_DEC_LAVC (PCM) or HOST_DEC_SPDIF (passthrough)
++    bool spdif_refused;         // the output refused a bitstream (ADCTRL_SET_SPDIF_ALLOWED)
+     struct mp_decoder *native;  // lazily-created native child decoder for host mode
+     int active_path;            // PATH_* of the last packet, for clean transitions
+     struct mp_frame *probe_packets; // packets retained while classifying the source
+@@ -494,13 +495,17 @@ static bool try_create_child(struct mp_filter *da, struct priv *p,
+ /* Lazily create the native child decoder for host mode, picking the right driver
+  * + decoder for the codec via mpv's normal selection (so e.g. dts → "dca"). With
+  * host-decoder=spdif, request bitstream passthrough for this codec; if that is
+- * not available, fall back to lavc rather than leaving the track undecodable. */
++ * not available, or the audio output has refused a bitstream and the player
++ * has fallen back to PCM, use lavc rather than leave the track undecodable. */
+ static bool ensure_native_child(struct mp_filter *da, struct priv *p)
+ {
+     if (p->native)
+         return true;
+ 
+-    if (p->host_decoder_idx == HOST_DEC_SPDIF) {
++    if (p->host_decoder_idx == HOST_DEC_SPDIF && p->spdif_refused) {
++        MP_WARN(da, "the audio output refused the %s bitstream; using lavc\n",
++                p->codec->codec);
++    } else if (p->host_decoder_idx == HOST_DEC_SPDIF) {
+         /* select_spdif_codec only enables passthrough for codecs listed in its
+          * `pref`; pass this codec so the explicit choice takes effect. */
+         struct mp_decoder_list *sel = select_spdif_codec(p->codec->codec, p->codec->codec);
+@@ -528,6 +533,21 @@ static bool ensure_native_child(struct mp_filter *da, struct priv *p)
+     return true;
+ }
+ 
++/* The player's PCM fallback: when the audio output refuses a bitstream it
++ * recreates the decoder with passthrough off. The wrapper says so right after
++ * create(), before the first packet and so before the native child exists. */
++static int control(struct mp_filter *da, enum dec_ctrl cmd, void *arg)
++{
++    struct priv *p = da->priv;
++    if (cmd != ADCTRL_SET_SPDIF_ALLOWED)
++        return CONTROL_UNKNOWN;
++    p->spdif_refused = !*(bool *)arg;
++    if (p->spdif_refused && p->host_decoder_idx == HOST_DEC_SPDIF)
++        MP_VERBOSE(da, "passthrough is off for this track: host mode will "
++                       "decode to PCM\n");
++    return CONTROL_OK;
++}
++
+ static void clear_probe_packets(struct priv *p)
+ {
+     for (int i = p->probe_packet_pos; i < p->num_probe_packets; i++)
+@@ -1163,6 +1183,7 @@ static struct mp_decoder *create(struct mp_filter *parent,
+         p->source_classified = true;
+     }
+     p->public.f = da;
++    p->public.control = control;
+ 
+     MP_VERBOSE(da, "input profile: %s (early spatial=%s)\n",
+                codec->codec_profile ? codec->codec_profile : "unknown",
+diff --git a/filters/f_decoder_wrapper.c b/filters/f_decoder_wrapper.c
+index c373458493..b36f30fcb4 100644
+--- a/filters/f_decoder_wrapper.c
++++ b/filters/f_decoder_wrapper.c
+@@ -577,6 +577,13 @@ static bool reinit_decoder(struct priv *p)
+             p->decoder->control(p->decoder->f, VDCTRL_SET_EXTRA_HW_FRAMES,
+                                 &extra_hw_frames);
+         }
++        if (p->codec->type == STREAM_AUDIO) {
++            mp_mutex_lock(&p->cache_lock);
++            bool spdif_allowed = p->try_spdif;
++            mp_mutex_unlock(&p->cache_lock);
++            p->decoder->control(p->decoder->f, ADCTRL_SET_SPDIF_ALLOWED,
++                                &spdif_allowed);
++        }
+     }
+ 
+     update_cached_values(p);
+diff --git a/filters/f_decoder_wrapper.h b/filters/f_decoder_wrapper.h
+index 77bb155047..440936ee96 100644
+--- a/filters/f_decoder_wrapper.h
++++ b/filters/f_decoder_wrapper.h
+@@ -84,6 +84,10 @@ enum dec_ctrl {
+     // struct mp_aframe*: this frame of the decoder's is about to be handed
+     // to the audio output (ad_iamf_iec61937.c)
+     ADCTRL_IAMF_BURST_SENT,
++    // bool*: whether the decoder may output a compressed bitstream; false
++    // once the audio output has refused one (sent right after creation, to a
++    // decoder that makes that choice itself: ad_orender.c)
++    ADCTRL_SET_SPDIF_ALLOWED,
+ };
+ 
+ int mp_decoder_wrapper_control(struct mp_decoder_wrapper *d,

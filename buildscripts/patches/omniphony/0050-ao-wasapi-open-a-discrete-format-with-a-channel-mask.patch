@@ -1,0 +1,188 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mathieu GRENET <mathieu@mgth.fr>
+Date: Thu, 17 Dec 2026 19:25:40 +0100
+Subject: [PATCH 50/58] ao/wasapi: open a discrete format with a channel mask
+ the driver accepted
+
+The 17..64 channel probe tests a positionless format with a fake full
+channel mask, because many drivers reject a mask of 0. The format the
+device was then opened with was rebuilt by change_waveformat_channels(),
+which gives an unknown map the mask 0: not the format the driver had
+accepted, and for such a driver the one it rejects. When no named layout
+had fixed the sample rate yet, the probe went through set_waveformat() and
+only ever tried the mask 0.
+
+Probe each discrete count with both masks, the fake one first, in both
+branches. When a discrete count wins the selection, try it again the same
+way and keep the format the driver accepts. The audio output keeps a
+positionless channel map for it, as before, whichever mask was used.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ audio/out/ao_wasapi.h       |  1 +
+ audio/out/ao_wasapi_utils.c | 73 +++++++++++++++++++++++++++++--------
+ 2 files changed, 58 insertions(+), 16 deletions(-)
+
+diff --git a/audio/out/ao_wasapi.h b/audio/out/ao_wasapi.h
+index 79392eb767..10fdc23580 100644
+--- a/audio/out/ao_wasapi.h
++++ b/audio/out/ao_wasapi.h
+@@ -96,6 +96,7 @@ typedef struct wasapi_state {
+     // format info
+     WAVEFORMATEXTENSIBLE format;
+     AUDCLNT_SHAREMODE share_mode; // AUDCLNT_SHAREMODE_EXCLUSIVE / SHARED
++    bool discrete_channels;  // the format is a positionless channel count
+     UINT32 bufferFrameCount;      // number of frames in buffer
+     struct ao_convert_fmt convert_format;
+ 
+diff --git a/audio/out/ao_wasapi_utils.c b/audio/out/ao_wasapi_utils.c
+index 4428ef8f6f..778ef32a6f 100644
+--- a/audio/out/ao_wasapi_utils.c
++++ b/audio/out/ao_wasapi_utils.c
+@@ -345,6 +345,10 @@ static bool set_ao_format(struct ao *ao, WAVEFORMATEX *wf,
+                    waveformat_to_str(wf));
+             return false;
+         }
++        // A discrete format has no speaker positions, whatever mask the
++        // driver wanted to see (try_discrete_exclusive).
++        if (state->discrete_channels)
++            mp_chmap_set_unknown(&channels, wf->nChannels);
+ 
+         struct ao_convert_fmt conv = {
+             .src_fmt    = format.mp_format,
+@@ -390,13 +394,27 @@ static bool try_format_exclusive(struct ao *ao, WAVEFORMATEXTENSIBLE *wformat)
+     return SUCCEEDED(hr);
+ }
+ 
++// Channel mask for a discrete (positionless) channel count that drivers
++// rejecting dwChannelMask=0 (KSAUDIO_SPEAKER_DIRECTOUT) take instead: a fake
++// full mask (mp_chmap_to_lavc_unchecked returns 2^N − 1 for unknown layouts,
++// cut here to the 32 bits the field has).
++static DWORD fake_discrete_mask(struct mp_chmap *discrete)
++{
++    return mp_chmap_to_lavc_unchecked(discrete);
++}
++
++// fake_mask: for an unknown channel map, use fake_discrete_mask() instead of
++// the mask 0 set_waveformat() gives it.
+ static bool search_sample_formats(struct ao *ao, WAVEFORMATEXTENSIBLE *wformat,
+-                                  int samplerate, struct mp_chmap *channels)
++                                  int samplerate, struct mp_chmap *channels,
++                                  bool fake_mask)
+ {
+     struct wasapi_sample_fmt alt_formats[MP_ARRAY_SIZE(wasapi_formats)];
+     wasapi_get_best_sample_formats(ao->format, alt_formats);
+     for (int n = 0; alt_formats[n].mp_format; n++) {
+         set_waveformat(wformat, &alt_formats[n], samplerate, channels);
++        if (fake_mask && mp_chmap_is_unknown(channels))
++            wformat->dwChannelMask = fake_discrete_mask(channels);
+         if (try_format_exclusive(ao, wformat))
+             return true;
+     }
+@@ -406,7 +424,7 @@ static bool search_sample_formats(struct ao *ao, WAVEFORMATEXTENSIBLE *wformat,
+ }
+ 
+ static bool search_samplerates(struct ao *ao, WAVEFORMATEXTENSIBLE *wformat,
+-                               struct mp_chmap *channels)
++                               struct mp_chmap *channels, bool fake_mask)
+ {
+     // put common samplerates first so that we find format early
+     int try[] = {48000, 44100, 96000, 88200, 192000, 176400,
+@@ -419,7 +437,8 @@ static bool search_samplerates(struct ao *ao, WAVEFORMATEXTENSIBLE *wformat,
+     wformat->Format.wBitsPerSample = 0;
+     for (int i = 0; try[i]; i++) {
+         if (!wformat->Format.wBitsPerSample) {
+-            if (search_sample_formats(ao, wformat, try[i], channels))
++            if (search_sample_formats(ao, wformat, try[i], channels,
++                                      fake_mask))
+                 supported[n++] = try[i];
+         } else {
+             change_waveformat_samplerate(wformat, try[i]);
+@@ -439,6 +458,22 @@ static bool search_samplerates(struct ao *ao, WAVEFORMATEXTENSIBLE *wformat,
+     return false;
+ }
+ 
++// Try a discrete (positionless) channel count, with the fake mask and then
++// with the standard one. other wformat parameters must already be set.
++// wformat is left as the last format tried, i.e. as the accepted one on
++// success.
++static bool try_discrete_exclusive(struct ao *ao, WAVEFORMATEXTENSIBLE *wformat,
++                                   struct mp_chmap *discrete)
++{
++    wformat->Format.nChannels = discrete->num;
++    wformat->dwChannelMask    = fake_discrete_mask(discrete);
++    update_waveformat_datarate(wformat);
++    if (try_format_exclusive(ao, wformat))
++        return true;
++    wformat->dwChannelMask = KSAUDIO_SPEAKER_DIRECTOUT;
++    return try_format_exclusive(ao, wformat);
++}
++
+ static bool search_channels(struct ao *ao, WAVEFORMATEXTENSIBLE *wformat)
+ {
+     struct wasapi_state *state = ao->priv;
+@@ -469,7 +504,7 @@ static bool search_channels(struct ao *ao, WAVEFORMATEXTENSIBLE *wformat)
+     for (int j = 0; channel_layouts[j]; j++) {
+         mp_chmap_from_str(&entry, bstr0(channel_layouts[j]));
+         if (!wformat->Format.nSamplesPerSec) {
+-            if (search_samplerates(ao, wformat, &entry))
++            if (search_samplerates(ao, wformat, &entry, false))
+                 mp_chmap_sel_add_map(&chmap_sel, &entry);
+         } else {
+             change_waveformat_channels(wformat, &entry);
+@@ -480,30 +515,35 @@ static bool search_channels(struct ao *ao, WAVEFORMATEXTENSIBLE *wformat)
+ 
+     // Pro multi-channel devices (MOTU 24Ao, RME MADI, …) expose raw N-channel
+     // formats beyond the named layouts above. Try every count from 17 up to
+-    // the mpv cap as "discrete": unknown speaker map + a fake-full channel
+-    // mask (mp_chmap_to_lavc_unchecked returns 2^N − 1 for unknown layouts).
+-    // Many WASAPI drivers reject dwChannelMask=0 outright, so the fake mask
+-    // is what makes the driver accept the format. Drivers without that many
+-    // physical outputs just fail try_format_exclusive — no harm done.
++    // the mpv cap as "discrete": an unknown speaker map, with either channel
++    // mask (see fake_discrete_mask()). Drivers without that many physical
++    // outputs just reject the format — no harm done.
+     for (int n = 17; n <= MP_NUM_CHANNELS; n++) {
+         struct mp_chmap discrete;
+         mp_chmap_set_unknown(&discrete, n);
+         if (!wformat->Format.nSamplesPerSec) {
+-            if (search_samplerates(ao, wformat, &discrete))
++            if (search_samplerates(ao, wformat, &discrete, true) ||
++                search_samplerates(ao, wformat, &discrete, false))
+                 mp_chmap_sel_add_map(&chmap_sel, &discrete);
+         } else {
+-            wformat->Format.nChannels = discrete.num;
+-            wformat->dwChannelMask    = mp_chmap_to_lavc_unchecked(&discrete);
+-            update_waveformat_datarate(wformat);
+-            if (try_format_exclusive(ao, wformat))
++            if (try_discrete_exclusive(ao, wformat, &discrete))
+                 mp_chmap_sel_add_map(&chmap_sel, &discrete);
+         }
+     }
+ 
+     entry = ao->channels;
+     if (ao_chmap_sel_adjust2(ao, &chmap_sel, &entry, !state->opt_exclusive)){
+-        change_waveformat_channels(wformat, &entry);
+-        return true;
++        if (!mp_chmap_is_unknown(&entry)) {
++            change_waveformat_channels(wformat, &entry);
++            return true;
++        }
++        // The probes above left wformat on another count. Settle now on a
++        // mask the driver accepts for this one, so the format the device is
++        // opened with is one it agreed to.
++        if (try_discrete_exclusive(ao, wformat, &entry)) {
++            state->discrete_channels = true;
++            return true;
++        }
+     }
+ 
+     MP_ERR(ao, "No suitable audio format found\n");
+@@ -620,6 +660,7 @@ static bool find_formats(struct ao *ao)
+     AUDCLNT_SHAREMODE share_mode;
+     WAVEFORMATEXTENSIBLE wformat;
+     set_waveformat(&wformat, &wasapi_format, ao->samplerate, &channels);
++    state->discrete_channels = false;
+ 
+     if (state->opt_exclusive || !af_fmt_is_pcm(ao->format)) {
+         share_mode = AUDCLNT_SHAREMODE_EXCLUSIVE;

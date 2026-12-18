@@ -1,0 +1,113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mathieu GRENET <mathieu@mgth.fr>
+Date: Thu, 17 Dec 2026 20:14:03 +0100
+Subject: [PATCH 55/58] ad_orender: keep the output scratch and pool the output
+ frames
+
+The spatial path allocated its output scratch (frames x widest layout,
+about 230 KiB on a 14-speaker layout) and a fresh frame buffer for every
+packet. Keep the scratch in the decoder, growing it only when the retry
+loop raises its size, and take the output frames from an mp_aframe_pool,
+as ad_iamf_iec61937 does. The rendered audio is unchanged.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ audio/decode/ad_orender.c | 29 ++++++++++++++++++++++-------
+ 1 file changed, 22 insertions(+), 7 deletions(-)
+
+diff --git a/audio/decode/ad_orender.c b/audio/decode/ad_orender.c
+index 8bf9c02663..60ea07dc36 100644
+--- a/audio/decode/ad_orender.c
++++ b/audio/decode/ad_orender.c
+@@ -161,6 +161,12 @@ struct priv {
+      * packet still does not fit at the widest layout, and kept, so a stream
+      * with longer packets costs one retry once, not one per packet. */
+     int scratch_frames;
++    /* The scratch itself, kept across packets and only ever grown, and the
++     * pool the output frames come from: the spatial path allocates nothing
++     * per packet in steady state. */
++    float *scratch;
++    size_t scratch_cap;         // floats
++    struct mp_aframe_pool *pool;
+     /* The engine follows the user's decode_thread option (ABI minor >= 11):
+      * a packet's audio may come back a few calls after the packet, stamped
+      * with its own timestamp, and what the engine still holds at end of
+@@ -479,6 +485,18 @@ static void no_output_chmap(struct mp_filter *da, struct priv *p)
+     p->force_host = true;
+ }
+ 
++/* The output scratch, at least `capacity` floats. Its contents are not kept
++ * when it grows: the engine fills it anew on every call. */
++static float *scratch_get(struct priv *p, size_t capacity)
++{
++    if (capacity > p->scratch_cap) {
++        talloc_free(p->scratch);
++        p->scratch = talloc_array(p, float, capacity);
++        p->scratch_cap = capacity;
++    }
++    return p->scratch;
++}
++
+ /* Try each entry in `sel` with `fns->create`, stopping at the first success. */
+ static bool try_create_child(struct mp_filter *da, struct priv *p,
+                              const struct mp_decoder_fns *fns,
+@@ -756,7 +774,7 @@ static void process_spatial(struct mp_filter *da, struct priv *p, bool probe_hos
+     if (p->scratch_frames <= 0)
+         p->scratch_frames = SCRATCH_FRAMES;
+     size_t capacity = (size_t)p->scratch_frames * (size_t)p->scratch_ch_hwm;
+-    float *samples = talloc_array(NULL, float, capacity);
++    float *samples = scratch_get(p, capacity);
+ 
+     uintptr_t n_frames = 0;
+     uint32_t n_ch = 0;
+@@ -793,8 +811,7 @@ static void process_spatial(struct mp_filter *da, struct priv *p, bool probe_hos
+                        "with %d frames x %d ch\n", capacity, p->scratch_frames,
+                    p->scratch_ch_hwm);
+         capacity = (size_t)p->scratch_frames * (size_t)p->scratch_ch_hwm;
+-        talloc_free(samples);
+-        samples = talloc_array(NULL, float, capacity);
++        samples = scratch_get(p, capacity);
+         ret = engine_call(p, mpkt, pts_us, samples, capacity,
+                           &n_frames, &n_ch, &out_pts_us);
+     }
+@@ -831,7 +848,6 @@ static void process_spatial(struct mp_filter *da, struct priv *p, bool probe_hos
+         p->draining = false;
+         mp_pin_in_write(da->ppins[1], p->eof_frame);
+         p->eof_frame = MP_NO_FRAME;
+-        talloc_free(samples);
+         return;
+     }
+ 
+@@ -873,7 +889,6 @@ static void process_spatial(struct mp_filter *da, struct priv *p, bool probe_hos
+         p->active_path = PATH_HOST;
+         p->dl->overlay_set_rendering(0);
+         p->dl->overlay_clear();
+-        talloc_free(samples);
+         process_host(da, p);
+         return;
+     }
+@@ -989,7 +1004,7 @@ static void process_spatial(struct mp_filter *da, struct priv *p, bool probe_hos
+     mp_aframe_set_pts(out, pts);
+ 
+     /* format + rate + chmap must be set before allocating the data buffer. */
+-    if (!mp_aframe_alloc_data(out, n_frames)) {
++    if (mp_aframe_pool_allocate(p->pool, out, (int)n_frames) < 0) {
+         MP_ERR(da, "failed to allocate output frame (%zu frames, %u ch)\n",
+                n_frames, n_ch);
+         TA_FREEP(&out);
+@@ -1007,7 +1022,6 @@ static void process_spatial(struct mp_filter *da, struct priv *p, bool probe_hos
+     memcpy(data[0], samples, n_frames * (size_t)n_ch * sizeof(float));
+ 
+ done:
+-    talloc_free(samples);
+     talloc_free(mpkt);
+     if (out) {
+         mp_pin_in_write(da->ppins[1], MAKE_FRAME(MP_FRAME_AUDIO, out));
+@@ -1193,6 +1207,7 @@ static struct mp_decoder *create(struct mp_filter *parent,
+     }
+     p->public.f = da;
+     p->public.control = control;
++    p->pool = mp_aframe_pool_create(p);
+ 
+     MP_VERBOSE(da, "input profile: %s (early spatial=%s)\n",
+                codec->codec_profile ? codec->codec_profile : "unknown",

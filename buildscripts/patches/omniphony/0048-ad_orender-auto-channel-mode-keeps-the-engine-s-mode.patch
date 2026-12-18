@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mathieu GRENET <mathieu@mgth.fr>
+Date: Mon, 30 Nov 2026 17:42:34 +0100
+Subject: [PATCH 48/58] ad_orender: auto channel mode keeps the engine's mode,
+ not a config key
+
+The engine no longer seeds its channel render mode from the legacy
+render.channel_render_mode config key (mgth/Omniphony#858), so "auto"
+starts on the spatial path. Comment-only change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ audio/decode/ad_orender.c | 13 +++++++------
+ 1 file changed, 7 insertions(+), 6 deletions(-)
+
+diff --git a/audio/decode/ad_orender.c b/audio/decode/ad_orender.c
+index fdb04beebf..1c094a673f 100644
+--- a/audio/decode/ad_orender.c
++++ b/audio/decode/ad_orender.c
+@@ -76,7 +76,8 @@ const struct m_sub_options ad_orender_conf = {
+         {"osc-bind", OPT_STRING(osc_bind)},
+         {"osc-monitor-target", OPT_STRING(osc_monitor_target)},
+         /* Initial render mode for channel-based (non-object) content. "auto" =
+-         * follow the shared config's render.channel_render_mode. "host" decodes
++         * keep the engine's own starting mode, which is spatial (the legacy
++         * render.channel_render_mode config key is ignored). "host" decodes
+          * natively (see host-decoder); "spatial" renders through orender's
+          * virtual bed. "direct"/"virtual" are legacy aliases of "spatial". The
+          * live mode is then driven by Studio over OSC. */
+@@ -1242,11 +1243,11 @@ static struct mp_decoder *create(struct mp_filter *parent,
+                    ? "reported to the engine" : "not offered");
+     }
+ 
+-    /* Per-invocation override of the shared config's initial channel render mode.
+-     * Option values: 0=auto (follow config), 1=host, 2=spatial (direct/virtual
+-     * are legacy aliases of spatial). FFI mode codes: 0=host, 1=spatial — so
+-     * `value - 1` maps host(1)→0 and spatial(2)→1. The live mode is then driven
+-     * by Studio over OSC. */
++    /* Per-invocation override of the engine's initial channel render mode.
++     * Option values: 0=auto (keep the engine's mode, spatial at start), 1=host,
++     * 2=spatial (direct/virtual are legacy aliases of spatial). FFI mode codes:
++     * 0=host, 1=spatial — so `value - 1` maps host(1)→0 and spatial(2)→1. The
++     * live mode is then driven by Studio over OSC. */
+     if (p->renderer && opts->channel_mode_idx > 0)
+         p->dl->set_channel_mode(p->renderer, opts->channel_mode_idx - 1);
+ 

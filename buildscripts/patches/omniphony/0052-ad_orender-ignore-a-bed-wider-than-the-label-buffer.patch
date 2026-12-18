@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mathieu GRENET <mathieu@mgth.fr>
+Date: Thu, 17 Dec 2026 19:40:49 +0100
+Subject: [PATCH 52/58] ad_orender: ignore a bed wider than the label buffer
+
+orender_bed_layout() returns the bed's channel count and writes nothing
+when the buffer is too small. refresh_codec_profile() then walked the
+64-byte array over that count, in the fingerprint loop and in the label
+loop: uninitialized bytes, and past the array for a bed of more than 64
+channels. No current stream has such a bed. Treat it as no bed, as
+build_chmap() already does for the channel layout.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ audio/decode/ad_orender.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/audio/decode/ad_orender.c b/audio/decode/ad_orender.c
+index a11c1f657e..2390319737 100644
+--- a/audio/decode/ad_orender.c
++++ b/audio/decode/ad_orender.c
+@@ -366,6 +366,11 @@ static void refresh_codec_profile(struct priv *p)
+ 
+     uint8_t bed[MP_NUM_CHANNELS];
+     uint32_t bedn = p->dl->bed_layout(p->renderer, bed, MP_NUM_CHANNELS);
++    /* A bed that does not fit is reported by its count alone, with nothing
++     * written (same convention as channel_layout): show it as no bed rather
++     * than read past the array. */
++    if (bedn > MP_NUM_CHANNELS)
++        bedn = 0;
+     /* FNV-1a fingerprint of the bed labels and the engine's label, so a bed
+      * or label change (same object count) still triggers a rebuild. */
+     unsigned bed_sig = 2166136261u;

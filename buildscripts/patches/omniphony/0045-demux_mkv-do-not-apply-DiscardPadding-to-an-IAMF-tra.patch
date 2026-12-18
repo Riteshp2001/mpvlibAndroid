@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mathieu GRENET <mathieu@mgth.fr>
+Date: Mon, 12 Oct 2026 15:04:07 +0200
+Subject: [PATCH 45/58] demux_mkv: do not apply DiscardPadding to an IAMF track
+
+IAMF trims in band: its Audio Frame OBUs carry num_samples_to_trim_at_end
+and the decoder drops those samples itself. The A_IAMF mapping (v0.2) has
+muxers restate that trim as DiscardPadding on the blocks that carry it, for
+players that cannot decode the track; a player that does decode it must
+apply one of the two, never both. Keep the decoder's trimming and ignore
+the container's for the iamf codec. CodecDelay is still subtracted from
+the timestamps, which only places the first kept sample at 0, as for Opus.
+
+(cherry picked from commit cdc6b91cfae4eb774e2519e9ba2eb8736a167da3)
+(cherry picked from commit 28be9c966fdbfa3d92cd8f5db2ee93d937eb3684)
+---
+ demux/demux_mkv.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/demux/demux_mkv.c b/demux/demux_mkv.c
+index b50f110e4d..8a5fa65a1c 100644
+--- a/demux/demux_mkv.c
++++ b/demux/demux_mkv.c
+@@ -3241,6 +3241,15 @@ static int handle_block(demuxer_t *demuxer, struct block_info *block_info)
+                                              1000000000);
+                 if (padding < -INT_MAX || padding > INT_MAX)
+                     padding = 0;
++                // IAMF trims in band: its Audio Frame OBUs carry the start
++                // and end trims and the decoder drops those samples itself.
++                // A muxer following the A_IAMF mapping restates that trim as
++                // DiscardPadding for players that cannot decode the track,
++                // so applying it here would trim twice. CodecDelay is still
++                // subtracted from the timestamps above: it only places the
++                // first kept sample at 0, as for Opus.
++                if (strcmp(stream->codec->codec, "iamf") == 0)
++                    padding = 0;
+                 int start = 0, end = 0;
+                 if (padding < 0 && i == 0)
+                     start = -padding;
