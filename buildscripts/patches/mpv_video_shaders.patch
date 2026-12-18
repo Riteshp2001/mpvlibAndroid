@@ -1,8 +1,8 @@
 diff --git a/video/csputils.c b/video/csputils.c
-index bd942ce4c7..7ab22b0eea 100644
+index b082cea..0d7d80e 100644
 --- a/video/csputils.c
 +++ b/video/csputils.c
-@@ -402,6 +402,56 @@ void mp_get_csp_matrix(struct mp_csp_params *params, struct pl_transform3x3 *m)
+@@ -375,6 +375,56 @@ void mp_get_csp_matrix(struct mp_csp_params *params, struct pl_transform3x3 *m)
              m->mat.m[i][1] = huecos * u - huesin * v;
              m->mat.m[i][2] = huesin * u + huecos * v;
          }
@@ -60,10 +60,10 @@ index bd942ce4c7..7ab22b0eea 100644
  
      // The values below are written in 0-255 scale - thus bring s into range.
 diff --git a/video/out/gpu/video_shaders.c b/video/out/gpu/video_shaders.c
-index b763989344..06975423d8 100644
+index b96bb97..abababb 100644
 --- a/video/out/gpu/video_shaders.c
 +++ b/video/out/gpu/video_shaders.c
-@@ -1019,21 +1019,151 @@ void pass_sample_deband(struct gl_shader_cache *sc, struct deband_opts *opts,
+@@ -1022,21 +1022,151 @@ void pass_sample_deband(struct gl_shader_cache *sc, struct deband_opts *opts,
      GLSLF("}\n");
  }
  
@@ -229,11 +229,11 @@ index b763989344..06975423d8 100644
 +
      GLSLF("}\n");
  }
-diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
-index 4ed76a61dd..cb5d278352 100644
---- a/video/out/vo_gpu_next.c
-+++ b/video/out/vo_gpu_next.c
-@@ -159,6 +159,10 @@ struct priv {
+diff --git a/video/out/gpu_next/video.c b/video/out/gpu_next/video.c
+index 585bf85..c3b51fd 100644
+--- a/video/out/gpu_next/video.c
++++ b/video/out/gpu_next/video.c
+@@ -158,6 +158,10 @@ struct mppl_video {
      const struct pl_hook **hooks; // storage for `params.hooks`
      enum pl_color_levels output_levels;
  
@@ -244,7 +244,7 @@ index 4ed76a61dd..cb5d278352 100644
      struct pl_icc_params icc_params;
      char *icc_path;
      pl_icc_object icc_profile;
-@@ -2646,6 +2650,7 @@ static void uninit(struct vo *vo)
+@@ -2446,6 +2450,7 @@ void mppl_video_uninit(struct mppl_video *p)
          pl_tex_destroy(p->gpu, &p->sub_tex[i]);
      for (int i = 0; i < p->num_user_hooks; i++)
          pl_mpv_user_shader_destroy(&p->user_hooks[i].hook);
@@ -252,7 +252,7 @@ index 4ed76a61dd..cb5d278352 100644
  
      timer_pool_destroy(p->sw_upload_timer);
  
-@@ -3154,6 +3159,123 @@ AV_NOWARN_DEPRECATED(
+@@ -2943,6 +2948,123 @@ static void update_render_options(struct mppl_video *p)
      update_icc_opts(p, opts->icc_opts);
  
      pars->params.num_hooks = 0;
@@ -366,7 +366,7 @@ index 4ed76a61dd..cb5d278352 100644
 +            p->sharpen_hook = pl_mpv_user_shader_parse(
 +                p->gpu, shader, strlen(shader));
 +            if (!p->sharpen_hook)
-+                MP_WARN(vo, "gpu-next: failed to compile sharpen hook\n");
++                MP_WARN(p, "gpu-next: failed to compile sharpen hook\n");
 +        }
 +    }
 +    if (p->sharpen_hook)

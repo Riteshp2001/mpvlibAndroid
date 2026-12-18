@@ -1,5 +1,5 @@
 diff --git a/audio/out/ao_audiotrack.c b/audio/out/ao_audiotrack.c
-index f483ccc8e8..3f6807d3cf 100644
+index f483ccc..3f6807d 100644
 --- a/audio/out/ao_audiotrack.c
 +++ b/audio/out/ao_audiotrack.c
 @@ -21,6 +21,8 @@
@@ -462,18 +462,18 @@ index f483ccc8e8..3f6807d3cf 100644
      .priv_defaults = &(const OPT_BASE_STRUCT) {
          .cfg_pcm_float = 1,
 diff --git a/video/out/vo.c b/video/out/vo.c
-index 80e1c0df72..4f4e1ac0b3 100644
+index 5ca16ce..37857a2 100644
 --- a/video/out/vo.c
 +++ b/video/out/vo.c
-@@ -163,6 +163,7 @@ struct vo_internal {
+@@ -182,6 +182,7 @@ struct vo_internal {
      int64_t delayed_count;
      int64_t drop_count;
      bool dropped_frame;             // the previous frame was dropped
 +    int64_t resume_until;           // no timing drops until then (unpause)
  
-     struct vo_frame *current_frame; // last frame queued to the VO
- 
-@@ -966,6 +967,9 @@ static bool render_frame(struct vo *vo)
+     // The last flips by flip count, for the presentation feedback. A backend
+     // reports a present up to the swapchain depth plus one flips back.
+@@ -1273,6 +1274,9 @@ static bool render_frame(struct vo *vo)
      // instead of just freezing the display forever.
      in->dropped_frame &= now - in->prev_vsync < MP_TIME_MS_TO_NS(100);
      in->dropped_frame &= in->hasframe_rendered;
@@ -483,7 +483,7 @@ index 80e1c0df72..4f4e1ac0b3 100644
  
      // Setup parameters for the next time this frame is drawn. ("frame" is the
      // frame currently drawn, while in->current_frame is the potentially next.)
-@@ -1229,6 +1233,8 @@ void vo_set_paused(struct vo *vo, bool paused)
+@@ -1580,6 +1584,8 @@ void vo_set_paused(struct vo *vo, bool paused)
      mp_mutex_lock(&in->lock);
      if (in->paused != paused) {
          in->paused = paused;

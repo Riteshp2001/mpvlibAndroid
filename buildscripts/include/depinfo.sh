@@ -12,8 +12,12 @@ v_sdk_build_tools=37.0.0
 # LuaJIT 2.1 is a rolling release, so pin a commit of its v2.1 branch
 v_luajit=96f7b297326e9fd454b7186c6858b2773f94a0dc
 v_lcms2=2.20
-# mpv release built by the library and no-vulkan variants (FongMi builds its own fork)
-v_mpv=0.42.0
+# mpv built by the library and no-vulkan variants tracks latest upstream master
+# (FongMi builds its own fork). Latest master, not the v0.42.0 tag: post-0.42.0
+# master adds libplacebo motion frame generation (--interpolation=motion,
+# --motion-* options), which the 0.42.0 release predates. libplacebo likewise
+# tracks latest master in download-deps.sh; scripts/libplacebo.sh fails the
+# build if PL_API_VER < 418 (mpv's motion options require >= 418).
 v_unibreak=8.0.1
 v_harfbuzz=15.2.0
 v_fribidi=1.0.18
@@ -79,7 +83,7 @@ dep_mpv_android=(mpv)
 v_ci_ffmpeg=n9.1
 
 # Bump when the prefix recipe changes without a version change.
-v_ci_prefix=2
+v_ci_prefix=3
 
 # filename used to uniquely identify a build prefix
 ci_tarball="prefix-ndk-${v_ndk}-luajit-${v_luajit}-mujs-${v_mujs}-unibreak-${v_unibreak}-harfbuzz-${v_harfbuzz}-fribidi-${v_fribidi}-freetype-${v_freetype}-libxml2-${v_libxml2}-libmysofa-${v_libmysofa}-libaribcaption-${v_libaribcaption}-fontconfig-${v_fontconfig}-mbedtls-${v_mbedtls}-curl-${v_curl}-libbluray-${v_libbluray}-libiconv-${v_libiconv}-uchardet-${v_uchardet}-bzip2-${v_bzip2}-xz-${v_xz}-zstd-${v_zstd}-libarchive-${v_libarchive}-libdvdread-${v_libdvdread}-libdvdnav-${v_libdvdnav}-rubberband-${v_rubberband}-openssl-${v_openssl}-ffmpeg-${v_ci_ffmpeg}-prefix-${v_ci_prefix}-no-vulkan-lcms2-${v_lcms2}.tgz"
