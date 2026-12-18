@@ -76,8 +76,8 @@ dep_libdvdnav=(libdvdread)
 dep_rubberband=()
 dep_opus=()
 dep_orender=(opus)
-dep_mpv_base=(ffmpeg libass luajit shaderc lcms2 curl libbluray libiconv uchardet libarchive libdvdnav rubberband mujs)
-dep_mpv=("${dep_mpv_base[@]}" libplacebo opus orender)
+dep_mpv_base=(ffmpeg libass luajit shaderc lcms2 curl libbluray libiconv uchardet libarchive libdvdnav rubberband mujs orender)
+dep_mpv=("${dep_mpv_base[@]}" libplacebo)
 dep_mpv_android=(mpv)
 
 

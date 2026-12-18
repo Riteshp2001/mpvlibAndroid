@@ -111,11 +111,14 @@ fetch_prefix() {
 }
 
 validate_base_prefix() {
-	local arch
+	local arch library
 	for arch in "${ci_build_arches[@]}"; do
 		[[ -s "prefix/$arch/lib/libffmpeg.so" &&
 		   -s "prefix/$arch/lib/libshaderc.a" &&
 		   -s "prefix/$arch/lib/liblcms2.a" ]] || return 1
+		for library in liborender.so libharletty_{dolby,dts,iamf}_bridge.so; do
+			[[ -s "prefix/$arch/lib/$library" ]] || return 1
+		done
 	done
 }
 
