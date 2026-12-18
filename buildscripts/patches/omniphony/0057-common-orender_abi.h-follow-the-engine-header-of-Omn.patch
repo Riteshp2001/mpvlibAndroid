@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mathieu GRENET <mathieu@mgth.fr>
+Date: Fri, 18 Dec 2026 08:27:14 +0100
+Subject: [PATCH 57/58] common/orender_abi.h: follow the engine header of
+ Omniphony 0.8.0
+
+The comment on osc_host changed in the engine (the control port only takes
+a loopback address or 0.0.0.0). No declaration changes: the ABI is the
+same. mpv-omniphony's build refuses a copy that differs from the header of
+the engine it compiles.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ common/orender_abi.h | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/common/orender_abi.h b/common/orender_abi.h
+index 00246176c9..8fd0a64a5e 100644
+--- a/common/orender_abi.h
++++ b/common/orender_abi.h
+@@ -143,7 +143,10 @@ typedef struct OrenderConfig {
+     // Outgoing/monitoring OSC port (0 → config `render.osc_port`, else
+     // `OMNIPHONY_OSC_PORT`, else 9000).
+     uint16_t osc_port_out;
+-    // OSC bind address (default "127.0.0.1").
++    // Address the OSC control port listens on (NULL → config
++    // `render.osc_bind`, else "127.0.0.1"). Only a loopback address or
++    // "0.0.0.0" (every interface) is taken; anything else listens on
++    // loopback.
+     const char *osc_bind;
+     // OSC monitoring target host.
+     const char *osc_host;

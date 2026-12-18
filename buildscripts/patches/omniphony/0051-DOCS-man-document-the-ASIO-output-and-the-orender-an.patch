@@ -1,0 +1,144 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mathieu GRENET <mathieu@mgth.fr>
+Date: Thu, 17 Dec 2026 21:35:11 +0100
+Subject: [PATCH 51/58] DOCS/man: document the ASIO output and the orender and
+ IAMF carrier decoders
+
+The man pages only had the ao_pcm timed options. Add the `asio` audio
+output with its options to ao.rst, and `--ad=orender`,
+`--ad=iamf-iec61937` and their option groups to options.rst.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ DOCS/man/ao.rst      | 37 ++++++++++++++++++++++++
+ DOCS/man/options.rst | 69 ++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 106 insertions(+)
+
+diff --git a/DOCS/man/ao.rst b/DOCS/man/ao.rst
+index 2eab06fa0a..418320e7cc 100644
+--- a/DOCS/man/ao.rst
++++ b/DOCS/man/ao.rst
+@@ -312,6 +312,43 @@ Available audio output drivers are:
+         reader on the other end of the pipe holds it (default: 0, meaning the
+         buffer alone). mpv uses it for A/V sync.
+ 
++``asio`` (Windows only)
++    Audio output to a Steinberg ASIO driver. It talks to the driver directly,
++    without the Windows mixer, and is meant for multichannel interfaces that
++    expose more outputs through ASIO than through WASAPI. Only available in
++    GPL builds configured with ``-Dasio-sdk``; such a build is GPLv3 or later
++    (see the ``Copyright`` file).
++
++    The driver is chosen with ``--audio-device=asio/<name>`` (see
++    ``--audio-device=help``) or ``--asio-device``; without either, the first
++    installed driver is used. The channel layout is limited to the driver's
++    outputs: audio with more channels is mixed down, or, if its channels have
++    no speaker positions (as with ``--ad=orender`` in its default by-index
++    mapping), the channels that do not fit are dropped.
++
++    The following global options are supported by this audio output:
++
++    ``--asio-device=<name>``
++        Name of the ASIO driver to load, as the driver registers it. Used when
++        ``--audio-device`` does not name one.
++
++    ``--asio-buffer-size=<0-65536>``
++        Buffer size in frames (default: 0, the driver's preferred size). The
++        value is brought to the nearest size the driver allows.
++
++    ``--asio-sample-rate=<0-384000>``
++        Sample rate to set on the driver (default: 0, the rate of the audio).
++        If the driver refuses it, mpv tries the common rates and resamples.
++
++    ``--asio-sample-type=<auto|int16|int24|int32|float32>``
++        Sample type to require from the driver (default: auto, whatever the
++        driver's channels use). Opening fails if the driver's channels use
++        another type.
++
++    ``--asio-channel-offset=<0-255>``
++        First physical output to use (default: 0). For example 2 leaves the
++        first stereo pair alone and plays on outputs 3 and up.
++
+ ``sndio``
+     Audio output to the OpenBSD sndio sound system
+ 
+diff --git a/DOCS/man/options.rst b/DOCS/man/options.rst
+index dddff27f69..16c4e22d2d 100644
+--- a/DOCS/man/options.rst
++++ b/DOCS/man/options.rst
+@@ -2284,6 +2284,75 @@ Audio
+         This and enabling passthrough via ``--ad`` are deprecated in favor of
+         using ``--audio-spdif=dts-hd``.
+ 
++``--ad=orender``
++    Decode and render spatial audio through the Omniphony engine (the
++    ``orender`` library), which mpv loads at run time. It applies to TrueHD,
++    E-AC-3, AC-3, DTS and IAMF tracks; other tracks, and every track when the
++    library cannot be loaded, are decoded as usual. The output is PCM for the
++    speaker layout of the engine's configuration, so audio filters and any
++    audio output work with it. Only present in builds with ``-Dorender``.
++    Because it is selected by name and takes whole codecs, it is not listed by
++    ``--ad=help``.
++
++    The engine is configured by its own file, shared with the other Omniphony
++    programs (``~/.config/omniphony/config.yaml`` on Linux). The options below
++    only override it for this run of mpv.
++
++``--ad-orender-library=<path>``
++    Path of the ``orender`` library. Without it mpv uses, in this order, the
++    ``ORENDER_LIBRARY`` environment variable, the library the Omniphony Studio
++    installed for the user, the one next to the mpv executable, and (not on
++    Windows) the system's. A path given here or in the environment variable
++    is final: if that library cannot be used, no other is tried.
++
++``--ad-orender-config=<path>``
++    Engine configuration file to use instead of the shared one.
++
++``--ad-orender-bridge-path=<path>``
++    Decoder bridge the engine loads, or several as a path list in the
++    platform's syntax (``:`` on Unix, ``;`` on Windows), in load order.
++    Default: the bridges of the configuration, then the engine's own search.
++
++``--ad-orender-osc=<yes|no>``
++    Turn on the engine's OSC control and monitoring, whatever the
++    configuration says (default: no, which follows the configuration).
++
++``--ad-orender-osc-port=<0-65535>``, ``--ad-orender-osc-rx-port=<0-65535>``
++    Port the engine sends monitoring data to, and port it listens on for
++    control (default: 0 for both, meaning the configuration's).
++
++``--ad-orender-osc-bind=<address>``, ``--ad-orender-osc-monitor-target=<host>``
++    Address the engine's OSC listener binds to, and host it sends monitoring
++    data to (default: the configuration's).
++
++``--ad-orender-channel-mode=<auto|host|spatial>``
++    How a track without audio objects (plain 5.1 or 7.1, for example) is
++    played at start. ``spatial`` renders its channels through the engine as
++    virtual sources; ``host`` decodes it without the engine, see
++    ``--ad-orender-host-decoder``. ``auto`` (default) keeps the engine's own
++    starting mode, which is ``spatial``.
++
++``--ad-orender-host-decoder=<lavc|spdif>``
++    In ``host`` mode, decode to PCM with FFmpeg (``lavc``, default) or pass
++    the compressed stream through to a receiver (``spdif``).
++
++``--ad=iamf-iec61937``
++    Do not decode an IAMF track: carry it as bursts of a private IEC 61937
++    data type on a PCM-shaped link, for an Omniphony renderer at the other
++    end. No other equipment understands these bursts, and volume and audio
++    filters do not apply. Like ``--ad=orender`` it is only present in builds
++    with ``-Dorender``, selected by name only and not listed by ``--ad=help``.
++
++``--ad-iamf-iec61937-channels=<1-64>``
++    Width of the carrier in channels (default: 8). The carrier runs at the
++    track's sample rate with 16-bit words, so its capacity is channels x rate
++    x 2 bytes per second; a stream with larger units needs a wider carrier.
++
++``--ad-iamf-iec61937-copy-interval=<0-60000>``
++    Interval in milliseconds at which the stream's descriptors are sent
++    again, for a receiver that joins late (default: 1000). 0 sends them only
++    in the bursts that follow a start or a seek.
++
+ ``--audio-channels=<auto-safe|auto|layouts>``
+     Control which audio channels are output (e.g. surround vs. stereo). There
+     are the following possibilities:

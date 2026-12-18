@@ -1,8 +1,8 @@
 diff --git a/DOCS/man/options.rst b/DOCS/man/options.rst
-index b97a663..1243539 100644
+index 5c2b0f1..b8a2682 100644
 --- a/DOCS/man/options.rst
 +++ b/DOCS/man/options.rst
-@@ -2419,6 +2419,33 @@ Audio
+@@ -2495,6 +2495,33 @@ Audio
          then the buffered audio may run out before playback of the new file
          can start.
  
@@ -279,10 +279,10 @@ index 3e80b2b..fc33a13 100644
          talloc_free(p->temp_buf);
  
 diff --git a/options/options.c b/options/options.c
-index ad051d0..03eed94 100644
+index 46fab3c..30c3f17 100644
 --- a/options/options.c
 +++ b/options/options.c
-@@ -796,6 +796,8 @@ static const m_option_t mp_opts[] = {
+@@ -804,6 +804,8 @@ static const m_option_t mp_opts[] = {
          {"no", 0},
          {"yes", 1},
          {"weak", -1})},
@@ -292,7 +292,7 @@ index ad051d0..03eed94 100644
      {"title", OPT_STRING(wintitle)},
      {"force-media-title", OPT_STRING(media_title)},
 diff --git a/options/options.h b/options/options.h
-index 205c1fa..cdcdb69 100644
+index e2e09fe..cfdf124 100644
 --- a/options/options.h
 +++ b/options/options.h
 @@ -222,6 +222,8 @@ typedef struct MPOpts {
@@ -305,10 +305,10 @@ index 205c1fa..cdcdb69 100644
      mp_vo_opts *vo;
      struct ao_opts *ao_opts;
 diff --git a/player/audio.c b/player/audio.c
-index 1abbdee..b3db384 100644
+index b83d5c1..e20d79e 100644
 --- a/player/audio.c
 +++ b/player/audio.c
-@@ -32,6 +32,7 @@
+@@ -33,6 +33,7 @@
  
  #include "audio/format.h"
  #include "audio/out/ao.h"
@@ -316,7 +316,7 @@ index 1abbdee..b3db384 100644
  #include "demux/demux.h"
  #include "filters/f_async_queue.h"
  #include "filters/f_decoder_wrapper.h"
-@@ -216,11 +217,21 @@ static bool has_video_track(struct MPContext *mpctx)
+@@ -221,11 +222,21 @@ static bool has_video_track(struct MPContext *mpctx)
      return false;
  }
  
@@ -338,7 +338,7 @@ index 1abbdee..b3db384 100644
      ao_c->out_eof = false;
      ao_c->start_pts_known = false;
      ao_c->start_pts = MP_NOPTS_VALUE;
-@@ -283,6 +294,7 @@ static void ao_chain_uninit(struct ao_chain *ao_c)
+@@ -288,6 +299,7 @@ static void ao_chain_uninit(struct ao_chain *ao_c)
      if (ao_c->filter_src)
          mp_pin_disconnect(ao_c->filter_src);
  
@@ -346,7 +346,7 @@ index 1abbdee..b3db384 100644
      talloc_free(ao_c->filter->f);
      talloc_free(ao_c->ao_filter);
      talloc_free(ao_c);
-@@ -389,9 +401,13 @@ static int reinit_audio_filters_and_output(struct MPContext *mpctx)
+@@ -394,9 +406,13 @@ static int reinit_audio_filters_and_output(struct MPContext *mpctx)
      // Weak gapless audio: if the filter output format is the same as the
      // previous one, keep the AO and don't reinit anything.
      // Strong gapless: always keep the AO
@@ -361,7 +361,7 @@ index 1abbdee..b3db384 100644
      {
          ao_chain_set_ao(ao_c, mpctx->ao);
          talloc_free(out_fmt);
-@@ -718,6 +734,157 @@ static void update_throttle(struct MPContext *mpctx)
+@@ -723,6 +739,157 @@ static void update_throttle(struct MPContext *mpctx)
      }
  }
  
@@ -519,7 +519,7 @@ index 1abbdee..b3db384 100644
  static void ao_process(struct mp_filter *f)
  {
      struct ao_chain *ao_c = f->priv;
-@@ -758,6 +925,19 @@ static void ao_process(struct mp_filter *f)
+@@ -763,6 +930,19 @@ static void ao_process(struct mp_filter *f)
      if (ao_c->untimed_throttle)
          return;
  
@@ -539,7 +539,7 @@ index 1abbdee..b3db384 100644
      if (!mp_pin_can_transfer_data(ao_c->queue_filter->pins[0], f->ppins[0]))
          return;
  
-@@ -771,7 +951,7 @@ static void ao_process(struct mp_filter *f)
+@@ -776,7 +956,7 @@ static void ao_process(struct mp_filter *f)
              // Avoid decoding and discarding the entire rest of the file.
              if (mp_aframe_get_pts(af) >= endpts) {
                  mp_pin_out_unread(f->ppins[0], frame);
@@ -548,7 +548,7 @@ index 1abbdee..b3db384 100644
                      ao_c->out_eof = true;
                      mp_pin_in_write(ao_c->queue_filter->pins[0], MP_EOF_FRAME);
                  }
-@@ -789,28 +969,20 @@ static void ao_process(struct mp_filter *f)
+@@ -794,24 +974,11 @@ static void ao_process(struct mp_filter *f)
              return;
          }
  
@@ -577,6 +577,11 @@ index 1abbdee..b3db384 100644
 +            return;
          }
  
+ #if HAVE_ORENDER
+@@ -827,8 +994,13 @@ static void ao_process(struct mp_filter *f)
+                                        ADCTRL_IAMF_BURST_SENT, af);
+         }
+ #endif
 -        mp_pin_in_write(ao_c->queue_filter->pins[0], frame);
 +        queue_audio_frame(f, af);
      } else if (frame.type == MP_FRAME_EOF) {
@@ -589,7 +594,7 @@ index 1abbdee..b3db384 100644
  
          ao_c->out_eof = true;
 diff --git a/player/core.h b/player/core.h
-index 2bcae7a..d50e943 100644
+index 76f2846..10d7271 100644
 --- a/player/core.h
 +++ b/player/core.h
 @@ -226,6 +226,13 @@ struct ao_chain {

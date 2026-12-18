@@ -1,5 +1,5 @@
 diff --git a/player/main.c b/player/main.c
-index 2fbb19d602..2351c47b01 100644
+index b75625e..b55fbfe 100644
 --- a/player/main.c
 +++ b/player/main.c
 @@ -62,6 +62,7 @@
@@ -16,11 +16,11 @@ index 2fbb19d602..2351c47b01 100644
  
 +    mp_ass_warm_font_cache(mpctx->global, opts->subs_rend->sub_style);
 +
-     if (opts->force_vo == 2 && handle_force_window(mpctx, false) < 0)
-         return -1;
- 
+ #if HAVE_ORENDER
+     mp_orender_overlay_start(mpctx);
+ #endif
 diff --git a/sub/ass_mp.c b/sub/ass_mp.c
-index b8e9e5aeab..be8dc01c64 100644
+index b8e9e5a..be8dc01 100644
 --- a/sub/ass_mp.c
 +++ b/sub/ass_mp.c
 @@ -30,6 +30,7 @@
@@ -90,7 +90,7 @@ index b8e9e5aeab..be8dc01c64 100644
      MSGL_ERR,           // 0 "FATAL errors"
      MSGL_WARN,
 diff --git a/sub/ass_mp.h b/sub/ass_mp.h
-index ecc44231ec..4f7d11959a 100644
+index ecc4423..4f7d119 100644
 --- a/sub/ass_mp.h
 +++ b/sub/ass_mp.h
 @@ -51,6 +51,8 @@ void mp_ass_configure_fonts(ASS_Renderer *priv, struct osd_style_opts *opts,

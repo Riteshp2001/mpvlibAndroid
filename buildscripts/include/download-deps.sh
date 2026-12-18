@@ -202,6 +202,20 @@ if [ ! -d curl ]; then
 		tar -xz -C curl --strip-components=1
 fi
 
+# Omniphony engine (orender_ffi) + harletty decoder bridges. The bridge crates
+# path-depend on bridge_api from a sibling checkout literally named Omniphony,
+# so the engine clone (deps/orender, the buildall target name) gets that alias.
+[ ! -d orender ] && git clone --depth 1 --branch "v$v_omniphony" https://github.com/mgth/Omniphony orender
+[ ! -e Omniphony ] && ln -s orender Omniphony
+[ ! -d harletty-bridge ] && git clone --depth 1 --branch "v$v_harletty" https://github.com/harletty/harletty-bridge harletty-bridge
+
+# opus (static, for the IAMF bridge)
+if [ ! -d opus ]; then
+	mkdir opus
+	$WGET https://downloads.xiph.org/releases/opus/opus-$v_opus.tar.gz -O - | \
+		tar -xz -C opus --strip-components=1
+fi
+
 # mpv - latest upstream master. Full clone so version generation can
 # use git describe instead of the MPV_VERSION placeholder.
 if [ ! -d mpv ]; then

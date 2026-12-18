@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mathieu GRENET <mathieu@mgth.fr>
+Date: Mon, 30 Nov 2026 20:35:28 +0100
+Subject: [PATCH 49/58] ad_orender: the channel render mode is a host override,
+ not a Studio control
+
+Studio has no control for the global host/spatial mode (Omniphony
+docs/channel-render-modes.md, "Host override"), and its old
+"Spatialize 2D sources" toggle is gone. Say what sets the mode instead:
+the spatial default, --ad-orender-channel-mode=host, or the liborender
+API, read on every packet. Comment-only change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ audio/decode/ad_orender.c | 32 +++++++++++++++++---------------
+ 1 file changed, 17 insertions(+), 15 deletions(-)
+
+diff --git a/audio/decode/ad_orender.c b/audio/decode/ad_orender.c
+index 1c094a673f..a11c1f657e 100644
+--- a/audio/decode/ad_orender.c
++++ b/audio/decode/ad_orender.c
+@@ -8,9 +8,9 @@
+  * Unlike the earlier design, ad_orender does NOT hand the track back to the
+  * decoder wrapper in host mode. It stays selected for the whole track and owns
+  * the orender engine the whole time, so the engine's OSC listener — and thus the
+- * Studio connection — stays alive and keeps receiving the live
+- * `channel_render_mode` switch. Object content stays on the spatial path;
+- * channel-based content is routed on the live mode:
++ * Studio connection — stays alive whichever path the audio takes. Object
++ * content stays on the spatial path; channel-based content is routed on the
++ * engine's channel render mode:
+  *
+  *   - spatial : decode + VBAP-render through the engine (objects, or the virtual
+  *               bed for plain channel content);
+@@ -18,13 +18,15 @@
+  *               bitstream passthrough; chosen by --ad-orender-host-decoder) and
+  *               forward its frames untouched.
+  *
+- * Toggling "Spatialize 2D sources" in Studio flips the engine's mode over OSC,
+- * so the switch is applied live, in both directions, with no mpv restart and no
+- * polling — the engine never leaves, never yields the OSC port to the standby
+- * renderer. The bridges and speaker layout come from the shared omniphony config
+- * YAML (render.bridge_paths, or a single render.bridge_path), resolved by
+- * liborender when the config path is NULL; with neither, liborender loads every
+- * decoder bridge of the first folder that holds one.
++ * That mode is an embedding-host override, not a Studio control: it starts as
++ * spatial and --ad-orender-channel-mode=host selects host. It is read on every
++ * packet, so a change through orender_set_channel_mode applies live, in both
++ * directions, with no mpv restart — the engine never leaves, never yields the
++ * OSC port to the standby renderer. The bridges and speaker layout come from
++ * the shared omniphony config YAML (render.bridge_paths, or a single
++ * render.bridge_path), resolved by liborender when the config path is NULL;
++ * with neither, liborender loads every decoder bridge of the first folder that
++ * holds one.
+  */
+ 
+ #include <inttypes.h>
+@@ -79,8 +81,8 @@ const struct m_sub_options ad_orender_conf = {
+          * keep the engine's own starting mode, which is spatial (the legacy
+          * render.channel_render_mode config key is ignored). "host" decodes
+          * natively (see host-decoder); "spatial" renders through orender's
+-         * virtual bed. "direct"/"virtual" are legacy aliases of "spatial". The
+-         * live mode is then driven by Studio over OSC. */
++         * virtual bed. "direct"/"virtual" are legacy aliases of "spatial".
++         * Studio has no control for this mode. */
+         {"channel-mode", OPT_CHOICE(channel_mode_idx,
+             {"auto", 0}, {"host", 1}, {"spatial", 2}, {"direct", 2}, {"virtual", 2})},
+         /* Which native decoder to use in host mode: "lavc" decodes to PCM (mpv's
+@@ -1003,7 +1005,7 @@ static void ad_orender_process(struct mp_filter *da)
+ 
+     /* The live channel mode only selects what to do with channel-based sources.
+      * Object content identified by the container or bridge always stays on the
+-     * spatial path, independently of Studio's "Spatialize 2D sources" toggle. */
++     * spatial path, whatever the channel render mode says. */
+     int mode = p->renderer ? p->dl->channel_mode(p->renderer) : 0;
+     bool probe_host = !p->force_host && !p->source_classified && mode != 1;
+     bool host = p->force_host || (!probe_host && !p->source_spatial && mode != 1);
+@@ -1246,8 +1248,8 @@ static struct mp_decoder *create(struct mp_filter *parent,
+     /* Per-invocation override of the engine's initial channel render mode.
+      * Option values: 0=auto (keep the engine's mode, spatial at start), 1=host,
+      * 2=spatial (direct/virtual are legacy aliases of spatial). FFI mode codes:
+-     * 0=host, 1=spatial — so `value - 1` maps host(1)→0 and spatial(2)→1. The
+-     * live mode is then driven by Studio over OSC. */
++     * 0=host, 1=spatial — so `value - 1` maps host(1)→0 and spatial(2)→1.
++     * Studio has no control for this mode. */
+     if (p->renderer && opts->channel_mode_idx > 0)
+         p->dl->set_channel_mode(p->renderer, opts->channel_mode_idx - 1);
+ 

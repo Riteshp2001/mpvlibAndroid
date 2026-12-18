@@ -40,6 +40,12 @@ v_libarchive=3.8.11
 v_libdvdread=7.1.1
 v_libdvdnav=7.0.0
 v_rubberband=4.0.0
+# Omniphony spatial audio: engine (orender FFI) + harletty decoder bridges.
+# The mpv patches in patches/omniphony/ are from the mpv-v0.8.0 release tarball
+# (sha256 04a572c583b4a70d9cf225f992cb447f8b540a7fd35558f55f7ef696432828f9).
+v_omniphony=0.8.0
+v_harletty=0.10.0
+v_opus=1.6.1
 
 
 ## Dependency tree
@@ -73,7 +79,9 @@ dep_libarchive=(libiconv bzip2 xz zstd)
 dep_libdvdread=()
 dep_libdvdnav=(libdvdread)
 dep_rubberband=()
-dep_mpv=(ffmpeg libass luajit libplacebo curl libbluray libiconv uchardet libarchive libdvdnav rubberband mujs)
+dep_opus=()
+dep_orender=(opus)
+dep_mpv=(ffmpeg libass luajit libplacebo curl libbluray libiconv uchardet libarchive libdvdnav rubberband mujs opus orender)
 dep_mpv_android=(mpv)
 
 
@@ -86,4 +94,4 @@ v_ci_ffmpeg=n9.1
 v_ci_prefix=3
 
 # filename used to uniquely identify a build prefix
-ci_tarball="prefix-ndk-${v_ndk}-luajit-${v_luajit}-mujs-${v_mujs}-unibreak-${v_unibreak}-harfbuzz-${v_harfbuzz}-fribidi-${v_fribidi}-freetype-${v_freetype}-libxml2-${v_libxml2}-libmysofa-${v_libmysofa}-libaribcaption-${v_libaribcaption}-fontconfig-${v_fontconfig}-mbedtls-${v_mbedtls}-curl-${v_curl}-libbluray-${v_libbluray}-libiconv-${v_libiconv}-uchardet-${v_uchardet}-bzip2-${v_bzip2}-xz-${v_xz}-zstd-${v_zstd}-libarchive-${v_libarchive}-libdvdread-${v_libdvdread}-libdvdnav-${v_libdvdnav}-rubberband-${v_rubberband}-openssl-${v_openssl}-ffmpeg-${v_ci_ffmpeg}-prefix-${v_ci_prefix}-no-vulkan-lcms2-${v_lcms2}.tgz"
+ci_tarball="prefix-ndk-${v_ndk}-luajit-${v_luajit}-mujs-${v_mujs}-unibreak-${v_unibreak}-harfbuzz-${v_harfbuzz}-fribidi-${v_fribidi}-freetype-${v_freetype}-libxml2-${v_libxml2}-libmysofa-${v_libmysofa}-libaribcaption-${v_libaribcaption}-fontconfig-${v_fontconfig}-mbedtls-${v_mbedtls}-curl-${v_curl}-libbluray-${v_libbluray}-libiconv-${v_libiconv}-uchardet-${v_uchardet}-bzip2-${v_bzip2}-xz-${v_xz}-zstd-${v_zstd}-libarchive-${v_libarchive}-libdvdread-${v_libdvdread}-libdvdnav-${v_libdvdnav}-rubberband-${v_rubberband}-openssl-${v_openssl}-ffmpeg-${v_ci_ffmpeg}-prefix-${v_ci_prefix}-no-vulkan-lcms2-${v_lcms2}-omniphony-${v_omniphony}-harletty-${v_harletty}-opus-${v_opus}.tgz"

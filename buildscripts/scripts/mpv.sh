@@ -13,6 +13,17 @@ else
 	exit 255
 fi
 
+# Omniphony spatial-audio decoder (ad_orender): vendored from the
+# mpv-omniphony v0.8.0 patches tarball (based on mpv 0.42.0). Apply first so
+# the Android patches below stack on the combined tree (the font_cache and
+# crossfade patch contexts are regenerated against it). liborender is loaded
+# at runtime via dlopen, so no build-time link dependency is needed here.
+for patch in ../../patches/omniphony/*.patch; do
+	if ! git apply --reverse --check "$patch" 2>/dev/null; then
+		git apply "$patch"
+	fi
+done
+
 if ! git apply --reverse --check ../../patches/mpv_video_shaders.patch 2>/dev/null; then
 	git apply ../../patches/mpv_video_shaders.patch
 fi
@@ -126,6 +137,7 @@ meson setup $build --cross-file "$prefix_dir"/crossfile.txt \
 	-Djavascript=enabled \
 	-Dlibmpv=true -Dcplayer=false \
 	-Dlibbluray=enabled \
+	-Dorender=enabled \
 	-Dvulkan=disabled \
 	-Dmanpage-build=disabled
 

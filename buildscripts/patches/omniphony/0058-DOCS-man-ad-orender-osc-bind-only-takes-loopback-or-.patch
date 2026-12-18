@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mathieu GRENET <mathieu@mgth.fr>
+Date: Fri, 18 Dec 2026 08:31:33 +0100
+Subject: [PATCH 58/58] DOCS/man: --ad-orender-osc-bind only takes loopback or
+ 0.0.0.0 from engine 0.8.0
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ DOCS/man/options.rst | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/DOCS/man/options.rst b/DOCS/man/options.rst
+index f8191de50b..0305a23c90 100644
+--- a/DOCS/man/options.rst
++++ b/DOCS/man/options.rst
+@@ -2323,7 +2323,9 @@ Audio
+ 
+ ``--ad-orender-osc-bind=<address>``, ``--ad-orender-osc-monitor-target=<host>``
+     Address the engine's OSC listener binds to, and host it sends monitoring
+-    data to (default: the configuration's).
++    data to (default: the configuration's). From engine 0.8.0 the listener
++    only takes a loopback address or ``0.0.0.0`` (every interface); any other
++    address listens on loopback, with a warning in the log.
+ 
+ ``--ad-orender-channel-mode=<auto|host|spatial>``
+     How a track without audio objects (plain 5.1 or 7.1, for example) is
