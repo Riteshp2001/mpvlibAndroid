@@ -38,6 +38,20 @@ object MPVLib {
     @JvmStatic
     fun openStream(uri: String): Stream? = streams[uri]?.invoke()
 
+    private val cencKeyResolvers = ConcurrentHashMap<String, (ByteArray) -> ByteArray?>()
+
+    fun registerCencKeyResolver(request: String, resolver: (ByteArray) -> ByteArray?) {
+        cencKeyResolvers[request] = resolver
+    }
+
+    fun unregisterCencKeyResolver(request: String) {
+        cencKeyResolvers.remove(request)
+    }
+
+    @JvmStatic
+    fun resolveCencKey(request: String, keyId: ByteArray): ByteArray? =
+        cencKeyResolvers[request]?.invoke(keyId)
+
     external fun create(appctx: Context)
     external fun init()
     private external fun destroyNative(): Int

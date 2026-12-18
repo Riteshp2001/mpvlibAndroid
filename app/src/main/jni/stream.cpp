@@ -48,6 +48,57 @@ static bool check_exception(JNIEnv *env, const char *operation)
     return true;
 }
 
+#if defined(MPV_CENC_KEY_CALLBACK)
+static jmethodID resolve_cenc_key_method;
+
+static int resolve_cenc_key(void *, const char *request, const uint8_t kid[16],
+                            uint8_t key[16])
+{
+    JNIEnv *env = get_stream_env();
+    if (!env)
+        return MPV_ERROR_LOADING_FAILED;
+    if (env->PushLocalFrame(3) < 0) {
+        env->ExceptionClear();
+        return MPV_ERROR_NOMEM;
+    }
+
+    int result = MPV_ERROR_LOADING_FAILED;
+    jstring request_id = utf8_to_jstring(env, request);
+    if (request_id) {
+        jbyteArray key_id = env->NewByteArray(16);
+        if (key_id) {
+            env->SetByteArrayRegion(key_id, 0, 16, reinterpret_cast<const jbyte *>(kid));
+            jbyteArray response = static_cast<jbyteArray>(
+                    env->CallStaticObjectMethod(mpv_MPVLib, resolve_cenc_key_method,
+                                                request_id, key_id));
+            if (!env->ExceptionCheck() && response && env->GetArrayLength(response) == 16) {
+                env->GetByteArrayRegion(response, 0, 16, reinterpret_cast<jbyte *>(key));
+                result = MPV_ERROR_SUCCESS;
+            }
+        }
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        result = MPV_ERROR_LOADING_FAILED;
+    }
+    env->PopLocalFrame(nullptr);
+    return result;
+}
+#endif
+
+int register_cenc_key_callback(JNIEnv *env, mpv_handle *context)
+{
+#if defined(MPV_CENC_KEY_CALLBACK)
+    resolve_cenc_key_method = env->GetStaticMethodID(mpv_MPVLib, "resolveCencKey",
+                                                     "(Ljava/lang/String;[B)[B");
+    if (!resolve_cenc_key_method)
+        return MPV_ERROR_GENERIC;
+    return mpv_set_cenc_key_callback(context, resolve_cenc_key, nullptr);
+#else
+    return MPV_ERROR_SUCCESS;
+#endif
+}
+
 static int64_t stream_read(void *cookie, char *buffer, uint64_t size)
 {
     if (size == 0)

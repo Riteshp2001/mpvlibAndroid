@@ -135,6 +135,14 @@ jni_func(void, create, jobject appctx) {
         return;
     }
 
+    int cenc_result = register_cenc_key_callback(env, g_mpv);
+    if (cenc_result < 0) {
+        destroy_mpv_context();
+        if (!env->ExceptionCheck())
+            throw_error_code(env, "register CENC key resolver", cenc_result, NULL);
+        return;
+    }
+
     // use terminal log level but request verbose messages
     // this way --msg-level can be used to adjust later
     mpv_request_log_messages(g_mpv, "terminal-default");
