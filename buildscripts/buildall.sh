@@ -47,18 +47,22 @@ loadarch () {
 	local cc_triple # how the compilers are actually prefixed
 	if [[ "$1" == "armv7l" ]]; then
 		export ndk_triple=arm-linux-androideabi
+		export android_abi=armeabi-v7a
 		cc_triple=armv7a-linux-androideabi$android_api
 		export prefix_name=armv7l
 	elif [[ "$1" == "arm64" ]]; then
 		export ndk_triple=aarch64-linux-android
+		export android_abi=arm64-v8a
 		cc_triple=$ndk_triple$android_api
 		export prefix_name=arm64
 	elif [[ "$1" == "x86" ]]; then
 		export ndk_triple=i686-linux-android
+		export android_abi=x86
 		cc_triple=$ndk_triple$android_api
 		export prefix_name=x86
 	elif [[ "$1" == "x86_64" ]]; then
 		export ndk_triple=x86_64-linux-android
+		export android_abi=x86_64
 		cc_triple=$ndk_triple$android_api
 		export prefix_name=x86_64
 	else
