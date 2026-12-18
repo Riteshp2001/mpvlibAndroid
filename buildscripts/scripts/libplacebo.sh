@@ -23,6 +23,15 @@ grep -Eq '^#define PL_HAVE_LCMS 1([[:space:]]|$)' "$build/src/include/libplacebo
 	exit 1
 }
 
+# mpv exposes motion frame generation (--interpolation=motion, --motion-*)
+# only with libplacebo PL_API_VER >= 418. Fail loudly instead of silently
+# packaging a libmpv without those options.
+pl_api_ver=$(sed -n 's/^#define PL_API_VER \([0-9][0-9]*\).*/\1/p' "$build/src/include/libplacebo/config.h" | head -n 1)
+if [ -z "$pl_api_ver" ] || [ "$pl_api_ver" -lt 418 ]; then
+	echo "libplacebo PL_API_VER ${pl_api_ver:-unknown} < 418: motion frame generation unavailable" >&2
+	exit 1
+fi
+
 ninja -C $build -j$cores
 DESTDIR="$prefix_dir" ninja -C $build install
 

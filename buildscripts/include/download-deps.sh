@@ -199,7 +199,7 @@ if [ ! -d lcms2 ]; then
 	git clone --depth 1 --branch "lcms${v_lcms2}" https://github.com/mm2/Little-CMS.git lcms2
 fi
 
-# libplacebo - use GitHub mirror (haasn/libplacebo)
+# libplacebo - use GitHub mirror (haasn/libplacebo), latest master
 [ ! -d libplacebo ] && git clone --recursive https://github.com/haasn/libplacebo
 
 # curl
@@ -209,8 +209,11 @@ if [ ! -d curl ]; then
 		tar -xz -C curl --strip-components=1
 fi
 
-# mpv
-[ ! -d mpv ] && git clone --depth 1 --branch "v$v_mpv" https://github.com/mpv-player/mpv
+# mpv - latest upstream master. Full clone so version generation can
+# use git describe instead of the MPV_VERSION placeholder.
+if [ ! -d mpv ]; then
+	git clone https://github.com/mpv-player/mpv mpv
+fi
 if ! git -C mpv apply --reverse --check ../../patches/mpv_video_shaders.patch 2>/dev/null; then
 	git -C mpv apply ../../patches/mpv_video_shaders.patch
 fi

@@ -142,9 +142,9 @@ Utils.VERSIONS.dependencies.forEach { (name, version) ->
 
 | Component | Version |
 |-----------|---------|
-| mpv | 0.42.0 |
+| mpv | latest master (post-0.42.0, motion frame generation) |
 | FFmpeg | n9.1 |
-| libplacebo | latest |
+| libplacebo | latest master (PL_API_VER >= 418) |
 | shaderc | Android NDK bundled version |
 | libass | latest |
 | fontconfig | 2.18.4 |
