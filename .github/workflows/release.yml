@@ -307,6 +307,23 @@ jobs:
 
           cp "$AAR_PATH" "$RELEASE_AAR"
           unzip -p "$RELEASE_AAR" assets/cacert.pem | cmp - app/src/main/assets/cacert.pem
+          if [ -f app/src/main/assets/orender/config.yaml ]; then
+            unzip -p "$RELEASE_AAR" assets/orender/config.yaml | cmp - app/src/main/assets/orender/config.yaml
+            source buildscripts/include/build_config.sh
+            abis=(armeabi-v7a arm64-v8a)
+            if [ "$ENABLE_X86_ARCH" = "true" ]; then
+              abis+=(x86 x86_64)
+            fi
+            entries=$(unzip -Z -1 "$RELEASE_AAR")
+            for abi in "${abis[@]}"; do
+              for library in liborender.so libharletty_{dolby,dts,iamf}_bridge.so; do
+                if ! grep -Fxq "jni/$abi/$library" <<< "$entries"; then
+                  echo "Missing Omniphony library: jni/$abi/$library" >&2
+                  exit 1
+                fi
+              done
+            done
+          fi
           (cd dist && sha256sum "${ARTIFACT_BASE}-${VERSION_NAME}.aar" > "${ARTIFACT_BASE}-${VERSION_NAME}.aar.sha256")
 
       - name: Upload ${{ matrix.variant }} release files
@@ -374,6 +391,14 @@ jobs:
           {
             echo "# mpvlib ${VERSION_TAG}"
             echo ""
+            if [[ "$PREVIOUS_TAG" == v1.1.11.6 ]]; then
+              echo "## Spatial audio with Omniphony"
+              echo ""
+              echo 'All three AARs now ship the Omniphony renderer and the Dolby, DTS, and IAMF bridges. Apps can opt in with `--ad=orender` to render supported object audio for headphones or multichannel speaker layouts.'
+              echo ""
+              echo 'The bundled binaural configuration and 5.1.2, 7.1.2, 7.1.4, and 9.1.6 layouts give apps a starting point. See the [integration instructions](https://github.com/Riteshp2001/mpvlibAndroid#features) for the library and configuration options.'
+              echo ""
+            fi
             echo "## AAR variants"
             echo ""
             echo "- \`mpvlib-${VERSION_NAME}.aar\` — default Vulkan build"

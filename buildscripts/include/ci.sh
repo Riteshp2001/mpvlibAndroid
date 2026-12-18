@@ -16,7 +16,9 @@ ci_build_arches=(
 )
 
 ci_arch_tag=$(IFS=-; echo "${ci_build_arches[*]}")
-ci_cache_identifier="${ci_tarball%.tgz}-abi-${ci_arch_tag}.tgz"
+# Keep the full dependency fingerprint without exceeding GitHub's 512-character key limit.
+ci_prefix_hash=$(printf '%s\n' "$ci_tarball" | sha256sum)
+ci_cache_identifier="prefix-${ci_prefix_hash%%[[:space:]]*}-abi-${ci_arch_tag}.tgz"
 
 msg() {
 	printf '==> %s\n' "$1"
