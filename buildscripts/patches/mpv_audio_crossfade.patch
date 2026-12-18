@@ -1,8 +1,8 @@
 diff --git a/DOCS/man/options.rst b/DOCS/man/options.rst
-index 81eecc2..acda632 100644
+index 5f801a4f67..8071836210 100644
 --- a/DOCS/man/options.rst
 +++ b/DOCS/man/options.rst
-@@ -2429,6 +2429,33 @@ Audio
+@@ -2443,6 +2443,33 @@ Audio
          then the buffered audio may run out before playback of the new file
          can start.
  
@@ -37,7 +37,7 @@ index 81eecc2..acda632 100644
      When starting a video file or after events such as seeking, mpv will by
      default modify the audio stream to make it start from the same timestamp
 diff --git a/audio/out/ao.h b/audio/out/ao.h
-index ce044fd..fdbc007 100644
+index ce044fdc47..fdbc007623 100644
 --- a/audio/out/ao.h
 +++ b/audio/out/ao.h
 @@ -101,6 +101,9 @@ void ao_start(struct ao *ao);
@@ -51,7 +51,7 @@ index ce044fd..fdbc007 100644
  struct mp_async_queue *ao_get_queue(struct ao *ao);
  int ao_query_and_reset_events(struct ao *ao, int events);
 diff --git a/audio/out/buffer.c b/audio/out/buffer.c
-index 60ada89..5d1544a 100644
+index 60ada89cd3..5d1544ab2d 100644
 --- a/audio/out/buffer.c
 +++ b/audio/out/buffer.c
 @@ -56,6 +56,13 @@ struct buffer_state {
@@ -279,10 +279,10 @@ index 60ada89..5d1544a 100644
          talloc_free(p->temp_buf);
  
 diff --git a/options/options.c b/options/options.c
-index f232324..ccab43f 100644
+index 6d4193f0b9..7d03c10e79 100644
 --- a/options/options.c
 +++ b/options/options.c
-@@ -841,6 +841,8 @@ static const m_option_t mp_opts[] = {
+@@ -852,6 +852,8 @@ static const m_option_t mp_opts[] = {
          {"no", 0},
          {"yes", 1},
          {"weak", -1})},
@@ -292,10 +292,10 @@ index f232324..ccab43f 100644
      {"title", OPT_STRING(wintitle)},
      {"force-media-title", OPT_STRING(media_title)},
 diff --git a/options/options.h b/options/options.h
-index 8cec910..2184b64 100644
+index f94b10d2d9..c008b1d334 100644
 --- a/options/options.h
 +++ b/options/options.h
-@@ -249,6 +249,8 @@ typedef struct MPOpts {
+@@ -256,6 +256,8 @@ typedef struct MPOpts {
      float softvol_gain_min;
      float softvol_gain_max;
      int gapless_audio;
@@ -305,10 +305,10 @@ index 8cec910..2184b64 100644
      mp_vo_opts *vo;
      struct ao_opts *ao_opts;
 diff --git a/player/audio.c b/player/audio.c
-index 997737e..d5cadaf 100644
+index e28d639cfa..d139a2a0c1 100644
 --- a/player/audio.c
 +++ b/player/audio.c
-@@ -32,6 +32,7 @@
+@@ -33,6 +33,7 @@
  
  #include "audio/format.h"
  #include "audio/out/ao.h"
@@ -316,7 +316,7 @@ index 997737e..d5cadaf 100644
  #include "demux/demux.h"
  #include "filters/f_async_queue.h"
  #include "filters/f_decoder_wrapper.h"
-@@ -216,11 +217,21 @@ static bool has_video_track(struct MPContext *mpctx)
+@@ -221,11 +222,21 @@ static bool has_video_track(struct MPContext *mpctx)
      return false;
  }
  
@@ -338,7 +338,7 @@ index 997737e..d5cadaf 100644
      ao_c->out_eof = false;
      ao_c->start_pts_known = false;
      ao_c->start_pts = MP_NOPTS_VALUE;
-@@ -291,6 +302,7 @@ static void ao_chain_uninit(struct ao_chain *ao_c)
+@@ -296,6 +307,7 @@ static void ao_chain_uninit(struct ao_chain *ao_c)
      if (ao_c->filter_src)
          mp_pin_disconnect(ao_c->filter_src);
  
@@ -346,7 +346,7 @@ index 997737e..d5cadaf 100644
      talloc_free(ao_c->filter->f);
      talloc_free(ao_c->ao_filter);
      talloc_free(ao_c);
-@@ -399,9 +411,12 @@ static int reinit_audio_filters_and_output(struct MPContext *mpctx)
+@@ -404,9 +416,12 @@ static int reinit_audio_filters_and_output(struct MPContext *mpctx)
      // Weak gapless audio: if the filter output format is the same as the
      // previous one, keep the AO and don't reinit anything.
      // Strong gapless: always keep the AO
@@ -360,7 +360,7 @@ index 997737e..d5cadaf 100644
          mpctx->ao_filter_fmt &&
          ((af_fmt_is_pcm(mp_aframe_get_format(out_fmt)) &&
            af_fmt_is_pcm(mp_aframe_get_format(mpctx->ao_filter_fmt))) ||
-@@ -788,6 +803,163 @@ static void notify_audio_pcm(struct MPContext *mpctx, struct mp_aframe *frame,
+@@ -793,6 +808,163 @@ static void notify_audio_pcm(struct MPContext *mpctx, struct mp_aframe *frame,
          mpctx->audio_pcm_callback(mpctx->audio_pcm_context, &pcm);
  }
  
@@ -524,7 +524,7 @@ index 997737e..d5cadaf 100644
  static void ao_process(struct mp_filter *f)
  {
      struct ao_chain *ao_c = f->priv;
-@@ -838,6 +1010,19 @@ static void ao_process(struct mp_filter *f)
+@@ -843,6 +1015,19 @@ static void ao_process(struct mp_filter *f)
      if (ao_c->untimed_throttle)
          return;
  
@@ -544,7 +544,7 @@ index 997737e..d5cadaf 100644
      if (!mp_pin_can_transfer_data(ao_c->queue_filter->pins[0], f->ppins[0]))
          return;
  
-@@ -851,7 +1036,7 @@ static void ao_process(struct mp_filter *f)
+@@ -856,7 +1041,7 @@ static void ao_process(struct mp_filter *f)
              // Avoid decoding and discarding the entire rest of the file.
              if (mp_aframe_get_pts(af) >= endpts) {
                  mp_pin_out_unread(f->ppins[0], frame);
@@ -553,7 +553,7 @@ index 997737e..d5cadaf 100644
                      ao_c->out_eof = true;
                      mp_pin_in_write(ao_c->queue_filter->pins[0], MP_EOF_FRAME);
                  }
-@@ -872,34 +1057,20 @@ static void ao_process(struct mp_filter *f)
+@@ -877,32 +1062,13 @@ static void ao_process(struct mp_filter *f)
              return;
          }
  
@@ -588,6 +588,13 @@ index 997737e..d5cadaf 100644
 -        } else if (ao_c->track && ao_c->track->dec) {
 -            mp_decoder_wrapper_accept_passthrough(ao_c->track->dec, af);
 -        }
+ #if HAVE_ORENDER
+         // Past every drop: the first IAMF burst sent after a (re)start is
+         // the one that opens the sequence at the receiver. Its decoder
+@@ -916,8 +1082,13 @@ static void ao_process(struct mp_filter *f)
+                                        ADCTRL_IAMF_BURST_SENT, af);
+         }
+ #endif
 -        mp_pin_in_write(ao_c->queue_filter->pins[0], frame);
 +        queue_audio_frame(f, af);
      } else if (frame.type == MP_FRAME_EOF) {
@@ -600,10 +607,10 @@ index 997737e..d5cadaf 100644
  
          ao_c->out_eof = true;
 diff --git a/player/core.h b/player/core.h
-index 241eff1..1d8c5d3 100644
+index a592175f35..231579f0f5 100644
 --- a/player/core.h
 +++ b/player/core.h
-@@ -232,6 +232,13 @@ struct ao_chain {
+@@ -233,6 +233,13 @@ struct ao_chain {
  
      bool ao_underrun;   // last known AO state
      bool underrun;      // for cache pause logic
@@ -617,7 +624,7 @@ index 241eff1..1d8c5d3 100644
  };
  
  /* Note that playback can be paused, stopped, etc. at any time. While paused,
-@@ -543,6 +550,7 @@ double audio_skipped_ahead(struct MPContext *mpctx, double ao_delay);
+@@ -559,6 +566,7 @@ double audio_skipped_ahead(struct MPContext *mpctx, double ao_delay);
  void fill_audio_out_buffers(struct MPContext *mpctx);
  double written_audio_pts(struct MPContext *mpctx);
  void clear_audio_output_buffers(struct MPContext *mpctx);
@@ -626,10 +633,10 @@ index 241eff1..1d8c5d3 100644
  void uninit_audio_out(struct MPContext *mpctx);
  void uninit_audio_chain(struct MPContext *mpctx);
 diff --git a/player/loadfile.c b/player/loadfile.c
-index 9b73685..4c06c87 100644
+index 8e0f2e806f..e52e57d73d 100644
 --- a/player/loadfile.c
 +++ b/player/loadfile.c
-@@ -2222,7 +2222,7 @@ terminate_playback:
+@@ -2466,7 +2466,7 @@ terminate_playback:
      if (!mpctx->stop_play)
          mpctx->stop_play = PT_ERROR;
  

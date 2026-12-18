@@ -19,6 +19,10 @@ This library brings the full power of mpv to Android — play any video, generat
 - 15+ network protocols: http, https, rtmp, rtmps, rtp, rtsp, mms, tcp, udp, and more
 - Android Surface rendering with hardware acceleration
 - SOFA HRTF spatial audio through FFmpeg's libmysofa-powered `sofalizer` filter
+- [Omniphony](https://github.com/mgth/Omniphony) spatial/object audio rendering via the built-in `orender` decoder (`--ad=orender`): TrueHD/E-AC-3/DTS/IAMF object tracks are handed to `liborender` (shipped in the AAR with the harletty Dolby/DTS/IAMF decoder bridges) and rendered to float PCM. Opt-in only — default playback is untouched. Point mpv at the shipped libraries from your app:
+  - `--ad-orender-library=<nativeLibraryDir>/liborender.so`
+  - `--ad-orender-bridge-path=<nativeLibraryDir>/libharletty_dolby_bridge.so:<nativeLibraryDir>/libharletty_dts_bridge.so:<nativeLibraryDir>/libharletty_iamf_bridge.so`
+  - `--ad-orender-config=<filesDir>/orender/config.yaml` (a binaural-headphones default ships as the `orender/config.yaml` asset, with speaker layouts under `orender/layouts/`)
 - Skip silence like ExoPlayer's, with the `skipsilence` audio filter (`--af=skipsilence`)
 - Crossfades between playlist entries (`--audio-crossfade=<seconds>`), also into files a client loads itself (`--audio-crossfade-next`)
 - Extended playlists behind non-standard URLs (`--demuxer-lavf-hls-hint=yes` supplies the HLS MIME type only after an extended M3U header)
