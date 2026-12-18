@@ -97,7 +97,7 @@ fi
 # libiconv
 if [ ! -d libiconv ]; then
 	mkdir libiconv
-	$WGET https://ftp.gnu.org/pub/gnu/libiconv/libiconv-${v_libiconv}.tar.gz -O - | \
+	$WGET https://mirrors.ocf.berkeley.edu/gnu/libiconv/libiconv-${v_libiconv}.tar.gz -O - | \
 		tar -xz -C libiconv --strip-components=1
 fi
 
