@@ -56,17 +56,18 @@ pushd omniphony-renderer >/dev/null
 cargo ndk -t "$android_abi" build --release -p orender_ffi
 popd >/dev/null
 
-opus_lib_dir=$(find "$prefix_dir" -name libopus.a -exec dirname {} \; | head -n 1)
-[ -n "$opus_lib_dir" ] || {
+opus_lib_dir="$prefix_dir/lib"
+[ -s "$opus_lib_dir/libopus.a" ] || {
 	echo "orender: static libopus.a not found under $prefix_dir (dep_opus)" >&2
 	exit 1
 }
 
 echo "orender: building harletty bridges for $android_abi..."
+pushd ../harletty-bridge >/dev/null
 OPUS_LIB_DIR="$opus_lib_dir" OPUS_STATIC=1 \
 	cargo ndk -t "$android_abi" build --release \
-		--manifest-path ../harletty-bridge/Cargo.toml \
 		-p harletty-dolby-bridge -p harletty-dts-bridge -p harletty-iamf-bridge
+popd >/dev/null
 
 mkdir -p "$prefix_dir/lib"
 for lib in liborender.so libharletty_dolby_bridge.so libharletty_dts_bridge.so libharletty_iamf_bridge.so; do
