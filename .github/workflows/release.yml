@@ -122,7 +122,7 @@ jobs:
     permissions:
       contents: read
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
 
     env:
@@ -132,6 +132,8 @@ jobs:
       CACHE_MODE: folder
       CACHE_FOLDER: ${{ github.workspace }}/gh-cache
       LIBPLACEBO_CACHE_FOLDER: ${{ github.workspace }}/gh-libplacebo-cache
+      # Use the runner's Git transport for Cargo's pinned bridge dependencies.
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
 
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_BASEDIR: ${{ github.workspace }}
