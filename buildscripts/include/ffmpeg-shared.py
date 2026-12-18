@@ -13,6 +13,8 @@ LIBRARIES = ("avdevice", "avfilter", "avformat", "avcodec",
              "swresample", "swscale", "avutil")
 DOVI_SYMBOLS = {"av_dovi_rpu_parser_" + name
                 for name in ("alloc", "parse", "flush", "free")}
+DLOPEN_LIBRARIES = {"liborender.so", "libharletty_dolby_bridge.so",
+                    "libharletty_dts_bridge.so", "libharletty_iamf_bridge.so"}
 
 
 def readelf(tool, option, path):
@@ -139,7 +141,7 @@ def verify_package(directory, tool):
     if directory.name not in abis:
         raise ValueError(f"Unsupported native package ABI: {directory.name}")
     elf_class, machine = abis[directory.name]
-    expected = {"libffmpeg.so", "libmpv.so", "libplayer.so", "libc++_shared.so"}
+    expected = {"libffmpeg.so", "libmpv.so", "libplayer.so", "libc++_shared.so"} | DLOPEN_LIBRARIES
     actual = {path.name for path in directory.glob("*.so")}
     if actual != expected:
         raise ValueError(f"Unexpected native package in {directory}: "
@@ -154,9 +156,13 @@ def verify_package(directory, tool):
         needed = set(re.findall(r"\(NEEDED\).*\[([^]]+)\]", dynamic))
         if needed & old_libraries:
             raise ValueError(f"{name} still needs split FFmpeg: {sorted(needed & old_libraries)}")
+        if needed & DLOPEN_LIBRARIES:
+            raise ValueError(f"{name} links Omniphony instead of loading it at runtime")
         if name in ("libmpv.so", "libplayer.so") and "libffmpeg.so" not in needed:
             raise ValueError(f"{name} does not use the shared FFmpeg core")
-        if not re.search(r"\(SONAME\).*\[" + re.escape(name) + r"\]", dynamic):
+        soname = re.search(r"\(SONAME\).*\[([^]]+)\]", dynamic)
+        # Cargo's cdylibs are opened by path, so they may have no DT_SONAME.
+        if (soname and soname.group(1) != name) or (not soname and name not in DLOPEN_LIBRARIES):
             raise ValueError(f"Unexpected SONAME in {name}")
         segments = readelf(tool, "--program-headers", directory / name).splitlines()
         alignments = [int(line.split()[-1], 16) for line in segments
@@ -167,7 +173,7 @@ def verify_package(directory, tool):
             raise ValueError(f"Insufficient ELF page alignment in {name}")
     if not DOVI_SYMBOLS <= exports(tool, directory / "libffmpeg.so").keys():
         raise ValueError("Packaged FFmpeg is missing the Dolby Vision RPU parser API")
-    print(f"Native package verified: {directory.name}, four shared libraries")
+    print(f"Native package verified: {directory.name}, {len(expected)} shared libraries")
 
 
 def main():
