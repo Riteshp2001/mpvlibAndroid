@@ -20,6 +20,7 @@ fi
 # at runtime via dlopen, so no build-time link dependency is needed here.
 bash "$DIR/include/apply-mpv-patches.sh" \
 	../../patches/omniphony/*.patch \
+	../../patches/mpv_omniphony_android.patch \
 	../../patches/mpv_video_shaders.patch \
 	../../patches/mpv_android_fdsan_fork.patch \
 	../../patches/mpv_android_font_cache.patch \

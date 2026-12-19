@@ -1,0 +1,15 @@
+--- a/player/orender_overlay.c
++++ b/player/orender_overlay.c
+@@ -366,6 +366,12 @@
+ 
+ void mp_orender_overlay_start(struct MPContext *mpctx)
+ {
++#if defined(__ANDROID__)
++    /* Android players never enable the desktop spatial overlay; skip the
++     * client thread and do not dlopen liborender until a track selects it. */
++    (void)mpctx;
++    return;
++#endif
+     /* The overlay is pure cosmetics: when liborender is absent/incompatible
+      * (the decoder already logs the one actionable warning) or predates the
+      * overlay API, quietly don't start the client thread. */
