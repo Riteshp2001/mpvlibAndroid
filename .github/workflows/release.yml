@@ -496,7 +496,7 @@ jobs:
           {
             echo "# mpvlib ${VERSION_TAG}"
             echo ""
-            if [[ "$PREVIOUS_TAG" == v1.1.11.6 ]]; then
+            if [[ "$PREVIOUS_TAG" == v1.1.11.6 || "$PREVIOUS_TAG" == v1.1.11.7 ]]; then
               echo "## Spatial audio with Omniphony"
               echo ""
               echo 'All three AARs now ship the Omniphony renderer and the Dolby, DTS, and IAMF bridges. Apps can opt in with `--ad=orender` to render supported object audio for headphones or multichannel speaker layouts.'
