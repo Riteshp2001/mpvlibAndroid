@@ -3441,10 +3441,10 @@ index 2fbb19d602..b75625efc7 100644
  
 diff --git a/player/orender_overlay.c b/player/orender_overlay.c
 new file mode 100644
-index 0000000000..1cac11df8e
+index 0000000000..8b5df0dfe2
 --- /dev/null
 +++ b/player/orender_overlay.c
-@@ -0,0 +1,411 @@
+@@ -0,0 +1,417 @@
 +/*
 + * Built-in client that drives liborender's spatial object overlay.
 + *
@@ -3813,6 +3813,12 @@ index 0000000000..1cac11df8e
 +
 +void mp_orender_overlay_start(struct MPContext *mpctx)
 +{
++#if defined(__ANDROID__)
++    /* Android players never enable the desktop spatial overlay; skip the
++     * client thread and do not dlopen liborender until a track selects it. */
++    (void)mpctx;
++    return;
++#endif
 +    /* The overlay is pure cosmetics: when liborender is absent/incompatible
 +     * (the decoder already logs the one actionable warning) or predates the
 +     * overlay API, quietly don't start the client thread. */
