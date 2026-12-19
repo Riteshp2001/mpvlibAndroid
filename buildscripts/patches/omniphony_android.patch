@@ -1,3 +1,26 @@
+diff --git a/omniphony-renderer/orender_engine/Cargo.toml b/omniphony-renderer/orender_engine/Cargo.toml
+index 605cf48..2b7194d 100644
+--- a/omniphony-renderer/orender_engine/Cargo.toml
++++ b/omniphony-renderer/orender_engine/Cargo.toml
+@@ -14,7 +14,7 @@ renderer.workspace = true
+ # don't ship (or offer in Studio) a backend nobody should render with.
+ example_backend = { workspace = true, optional = true }
+ # User-scriptable (Lua) render backend, registered at startup.
+-script_backend.workspace = true
++script_backend = { workspace = true, optional = true }
+ omniphony_geometry.workspace = true
+ bridge_api.workspace = true
+ runtime_control.workspace = true
+@@ -70,6 +70,9 @@ sofa = ["renderer/sofa"]
+ # Register the demonstration backend (`backend_id = "example"`), for contributors
+ # trying the render-backend frontier end to end. Off in release builds.
+ example-backend = ["dep:example_backend"]
++# Register the Lua script backend. Embedded players (Android) don't offer it,
++# so it stays off unless a host explicitly enables it.
++script-backend = ["dep:script_backend"]
+ 
+ [dev-dependencies]
+ # Shared renderer fixtures (`renderer::test_support`).
 diff --git a/omniphony-renderer/orender_engine/src/head_tracker/resolve.rs b/omniphony-renderer/orender_engine/src/head_tracker/resolve.rs
 index 67995b5..dbc8922 100644
 --- a/omniphony-renderer/orender_engine/src/head_tracker/resolve.rs
@@ -34,29 +57,6 @@ index 67995b5..dbc8922 100644
      }
      #[cfg(not(unix))]
      {
-diff --git a/omniphony-renderer/orender_engine/Cargo.toml b/omniphony-renderer/orender_engine/Cargo.toml
-index 605cf48..2b7194d 100644
---- a/omniphony-renderer/orender_engine/Cargo.toml
-+++ b/omniphony-renderer/orender_engine/Cargo.toml
-@@ -14,7 +14,7 @@ renderer.workspace = true
- # don't ship (or offer in Studio) a backend nobody should render with.
- example_backend = { workspace = true, optional = true }
- # User-scriptable (Lua) render backend, registered at startup.
--script_backend.workspace = true
-+script_backend = { workspace = true, optional = true }
- omniphony_geometry.workspace = true
- bridge_api.workspace = true
- runtime_control.workspace = true
-@@ -70,6 +70,9 @@ sofa = ["renderer/sofa"]
- # Register the demonstration backend (`backend_id = "example"`), for contributors
- # trying the render-backend frontier end to end. Off in release builds.
- example-backend = ["dep:example_backend"]
-+# Register the Lua script backend. Embedded players (Android) don't offer it,
-+# so it stays off unless a host explicitly enables it.
-+script-backend = ["dep:script_backend"]
- 
- [dev-dependencies]
- # Shared renderer fixtures (`renderer::test_support`).
 diff --git a/omniphony-renderer/orender_engine/src/renderer_build.rs b/omniphony-renderer/orender_engine/src/renderer_build.rs
 index 26b82f0..69ab7e8 100644
 --- a/omniphony-renderer/orender_engine/src/renderer_build.rs
@@ -70,10 +70,26 @@ index 26b82f0..69ab7e8 100644
          if seed_control_from_render_config(&control, render_cfg) {
              if let Some(plan) = control.prepare_topology_rebuild() {
 diff --git a/omniphony-renderer/sys/src/trust.rs b/omniphony-renderer/sys/src/trust.rs
-index 37b6163..e701466 100644
+index 37b6163..d2c8608 100644
 --- a/omniphony-renderer/sys/src/trust.rs
 +++ b/omniphony-renderer/sys/src/trust.rs
-@@ -295,11 +295,23 @@ fn group_entry(gid: u32) -> Option<(String, Vec<String>)> {
+@@ -52,6 +52,15 @@ pub fn trusted_library(path: &Path) -> io::Result<Result<std::path::PathBuf, Str
+     }
+     #[cfg(unix)]
+     {
++        // Android installs APK libraries under directories the `system`
++        // user owns and its group may write; the ownership and folder
++        // checks below would refuse every one of them. The package manager
++        // is the only writer of an app's library directory, and the sandbox
++        // keeps every other app out of it.
++        #[cfg(target_os = "android")]
++        {
++            return Ok(Ok(canonical));
++        }
+         use std::os::unix::fs::MetadataExt;
+         if let Some(reason) = foreign_owner(&meta) {
+             return Ok(Err(reason));
+@@ -295,11 +304,23 @@ fn group_entry(gid: u32) -> Option<(String, Vec<String>)> {
  /// neither root nor the effective user. `None` when it is.
  #[cfg(unix)]
  pub fn foreign_owner(meta: &std::fs::Metadata) -> Option<String> {
