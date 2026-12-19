@@ -34,3 +34,38 @@ index 67995b5..dbc8922 100644
      }
      #[cfg(not(unix))]
      {
+diff --git a/omniphony-renderer/orender_engine/Cargo.toml b/omniphony-renderer/orender_engine/Cargo.toml
+index 605cf48..2b7194d 100644
+--- a/omniphony-renderer/orender_engine/Cargo.toml
++++ b/omniphony-renderer/orender_engine/Cargo.toml
+@@ -14,7 +14,7 @@ renderer.workspace = true
+ # don't ship (or offer in Studio) a backend nobody should render with.
+ example_backend = { workspace = true, optional = true }
+ # User-scriptable (Lua) render backend, registered at startup.
+-script_backend.workspace = true
++script_backend = { workspace = true, optional = true }
+ omniphony_geometry.workspace = true
+ bridge_api.workspace = true
+ runtime_control.workspace = true
+@@ -70,6 +70,9 @@ sofa = ["renderer/sofa"]
+ # Register the demonstration backend (`backend_id = "example"`), for contributors
+ # trying the render-backend frontier end to end. Off in release builds.
+ example-backend = ["dep:example_backend"]
++# Register the Lua script backend. Embedded players (Android) don't offer it,
++# so it stays off unless a host explicitly enables it.
++script-backend = ["dep:script_backend"]
+
+ [dev-dependencies]
+ # Shared renderer fixtures (`renderer::test_support`).
+diff --git a/omniphony-renderer/orender_engine/src/renderer_build.rs b/omniphony-renderer/orender_engine/src/renderer_build.rs
+index 26b82f0..69ab7e8 100644
+--- a/omniphony-renderer/orender_engine/src/renderer_build.rs
++++ b/omniphony-renderer/orender_engine/src/renderer_build.rs
+@@ -399,6 +399,7 @@ pub fn build_spatial_renderer(
+         control.register_backend(Box::new(example_backend::ExampleFactory));
+         // User-scriptable (Lua) backend; selecting `backend_id = "script"` routes
+         // a rebuild through it, reading its `.lua` path from the param store.
++        #[cfg(feature = "script-backend")]
+         control.register_backend(Box::new(script_backend::ScriptFactory));
+         if seed_control_from_render_config(&control, render_cfg) {
+             if let Some(plan) = control.prepare_topology_rebuild() {
