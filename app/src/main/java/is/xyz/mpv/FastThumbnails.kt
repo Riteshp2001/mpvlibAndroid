@@ -6,6 +6,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
@@ -13,6 +15,11 @@ import kotlin.math.min
 object FastThumbnails {
     private val initialized = AtomicBoolean(false)
     private const val MAX_PARALLEL_THUMBNAILS = 4
+
+    // Each native generation opens its own FFmpeg context; uncapped Dispatchers.IO
+    // parallelism during a library scan starves playback of CPU. Two at a time
+    // keeps thumbnails flowing without oversubscribing the cores.
+    private val generationGate = Semaphore(2)
     
     /**
      * Initialize the fast thumbnail system.
@@ -105,7 +112,7 @@ object FastThumbnails {
         dimension: Int = 512,
         useHwDec: Boolean = true
     ): Bitmap? = withContext(Dispatchers.IO) {
-        generate(path, position, dimension, useHwDec)
+        generationGate.withPermit { generate(path, position, dimension, useHwDec) }
     }
     
     /**

@@ -512,8 +512,10 @@ static jobject grab_thumbnail_fast_impl(JNIEnv *env, const char *path, double po
         return NULL;
     }
     
-    // Optimized for speed
-    codec_ctx->thread_count = 0;
+    // Optimized for speed. One thread: a thumbnail decodes a handful of
+    // frames, and fanning out to every core per call (times several
+    // concurrent generations) only oversubscribes the CPU during scans.
+    codec_ctx->thread_count = 1;
     codec_ctx->thread_type = FF_THREAD_SLICE;
     codec_ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
     codec_ctx->flags2 |= AV_CODEC_FLAG2_FAST;
