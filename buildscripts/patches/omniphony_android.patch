@@ -54,7 +54,7 @@ index 605cf48..2b7194d 100644
 +# Register the Lua script backend. Embedded players (Android) don't offer it,
 +# so it stays off unless a host explicitly enables it.
 +script-backend = ["dep:script_backend"]
-
+ 
  [dev-dependencies]
  # Shared renderer fixtures (`renderer::test_support`).
 diff --git a/omniphony-renderer/orender_engine/src/renderer_build.rs b/omniphony-renderer/orender_engine/src/renderer_build.rs
@@ -69,3 +69,36 @@ index 26b82f0..69ab7e8 100644
          control.register_backend(Box::new(script_backend::ScriptFactory));
          if seed_control_from_render_config(&control, render_cfg) {
              if let Some(plan) = control.prepare_topology_rebuild() {
+diff --git a/omniphony-renderer/sys/src/trust.rs b/omniphony-renderer/sys/src/trust.rs
+index 37b6163..e701466 100644
+--- a/omniphony-renderer/sys/src/trust.rs
++++ b/omniphony-renderer/sys/src/trust.rs
+@@ -295,11 +295,23 @@ fn group_entry(gid: u32) -> Option<(String, Vec<String>)> {
+ /// neither root nor the effective user. `None` when it is.
+ #[cfg(unix)]
+ pub fn foreign_owner(meta: &std::fs::Metadata) -> Option<String> {
+-    use std::os::unix::fs::MetadataExt;
+-    // SAFETY: geteuid has no preconditions and cannot fail.
+-    let me = unsafe { libc::geteuid() };
+-    (meta.uid() != 0 && meta.uid() != me)
+-        .then(|| format!("owned by another user (uid {})", meta.uid()))
++    // Android installs an APK's libraries as the `system` user (uid 1000),
++    // never as the app, so the ownership check below would refuse every
++    // bridge bundled in an APK. Those files sit in the app's own library
++    // directory, which the package manager alone writes.
++    #[cfg(target_os = "android")]
++    {
++        let _ = meta;
++        None
++    }
++    #[cfg(not(target_os = "android"))]
++    {
++        use std::os::unix::fs::MetadataExt;
++        // SAFETY: geteuid has no preconditions and cannot fail.
++        let me = unsafe { libc::geteuid() };
++        (meta.uid() != 0 && meta.uid() != me)
++            .then(|| format!("owned by another user (uid {})", meta.uid()))
++    }
+ }
+ 
+ /// Whether `path` names a file through the network or a device namespace:
