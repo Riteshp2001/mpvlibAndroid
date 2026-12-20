@@ -58,6 +58,18 @@ if ! git apply --reverse --check ../../patches/mpv_audio_crossfade.patch 2>/dev/
 	git apply ../../patches/mpv_audio_crossfade.patch
 fi
 
+# 2x playback-speed stutter backport (ZHINFINITY/Mpv-infinity PR #219, with
+# PR #220 review fixes): buffered-audio speed history, then AO queue trim.
+# The queue trim stacks on the history patch and edits some of its hunks, so
+# it only reverts cleanly once the history patch is applied.
+if ! git apply --reverse --check ../../patches/mpv-speed-audio-history.patch 2>/dev/null; then
+	git apply ../../patches/mpv-speed-audio-history.patch
+fi
+
+if ! git apply --reverse --check ../../patches/mpv-speed-queue-trim.patch 2>/dev/null; then
+	git apply ../../patches/mpv-speed-queue-trim.patch
+fi
+
 # Android provides Vulkan, but no pkgconfig file.
 mkdir -p "$prefix_dir"/lib/pkgconfig
 cat >"$prefix_dir"/lib/pkgconfig/vulkan.pc <<END
