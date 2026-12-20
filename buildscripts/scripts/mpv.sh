@@ -56,7 +56,9 @@ bash "$DIR/include/apply-mpv-patches.sh" \
 	../../patches/mpv_android_timer_fallback.patch \
 	../../patches/mpv_precise_scrubbing.patch \
 	../../patches/mpv_audio_skip_silence.patch \
-	../../patches/mpv_audio_crossfade.patch
+	../../patches/mpv_audio_crossfade.patch \
+	../../patches/mpv-speed-audio-history-fongmi.patch \
+	../../patches/mpv-speed-queue-trim-fongmi.patch
 
 unset CC CXX # meson wants these unset
 
