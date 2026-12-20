@@ -45,28 +45,32 @@ if ! git apply --reverse --check ../../patches/mpv_android_timer_fallback.patch 
 	git apply ../../patches/mpv_android_timer_fallback.patch
 fi
 
-if ! git apply --reverse --check ../../patches/mpv_precise_scrubbing.patch 2>/dev/null; then
-	git apply ../../patches/mpv_precise_scrubbing.patch
-fi
-
-# The crossfade patch changes code the skip silence patch adds, so it only
-# reverts cleanly on its own once both are applied.
-if ! git apply --reverse --check ../../patches/mpv_audio_crossfade.patch 2>/dev/null; then
-	if ! git apply --reverse --check ../../patches/mpv_audio_skip_silence.patch 2>/dev/null; then
-		git apply ../../patches/mpv_audio_skip_silence.patch
-	fi
-	git apply ../../patches/mpv_audio_crossfade.patch
-fi
-
-# 2x playback-speed stutter backport (ZHINFINITY/Mpv-infinity PR #219, with
-# PR #220 review fixes): buffered-audio speed history, then AO queue trim.
-# The queue trim stacks on the history patch and edits some of its hunks, so
-# it only reverts cleanly once the history patch is applied.
-if ! git apply --reverse --check ../../patches/mpv-speed-audio-history.patch 2>/dev/null; then
-	git apply ../../patches/mpv-speed-audio-history.patch
-fi
-
+# The precise-scrubbing, skip-silence, crossfade and speed patches all edit
+# player/audio.c, player/video.c and player/core.h, and later ones change
+# hunks earlier ones added. They only revert cleanly as a complete stack, so
+# gate the whole group on the last patch (queue trim): on later arch builds
+# its reverse-check succeeds and nothing is re-applied, while a fresh tree
+# falls through to the per-patch checks in stack order.
+#
+# The speed patches are the 2x playback-speed stutter backport
+# (ZHINFINITY/Mpv-infinity PR #219, with PR #220 review fixes): buffered-audio
+# speed history, then AO queue trim on top of it.
 if ! git apply --reverse --check ../../patches/mpv-speed-queue-trim.patch 2>/dev/null; then
+	if ! git apply --reverse --check ../../patches/mpv_precise_scrubbing.patch 2>/dev/null; then
+		git apply ../../patches/mpv_precise_scrubbing.patch
+	fi
+
+	if ! git apply --reverse --check ../../patches/mpv_audio_crossfade.patch 2>/dev/null; then
+		if ! git apply --reverse --check ../../patches/mpv_audio_skip_silence.patch 2>/dev/null; then
+			git apply ../../patches/mpv_audio_skip_silence.patch
+		fi
+		git apply ../../patches/mpv_audio_crossfade.patch
+	fi
+
+	if ! git apply --reverse --check ../../patches/mpv-speed-audio-history.patch 2>/dev/null; then
+		git apply ../../patches/mpv-speed-audio-history.patch
+	fi
+
 	git apply ../../patches/mpv-speed-queue-trim.patch
 fi
 
