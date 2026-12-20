@@ -31,7 +31,9 @@ bash "$DIR/include/apply-mpv-patches.sh" \
 	../../patches/mpv_android_timer_fallback.patch \
 	../../patches/mpv_precise_scrubbing.patch \
 	../../patches/mpv_audio_skip_silence.patch \
-	../../patches/mpv_audio_crossfade.patch
+	../../patches/mpv_audio_crossfade.patch \
+	../../patches/mpv-speed-audio-history.patch \
+	../../patches/mpv-speed-queue-trim.patch
 
 case "$prefix_dir" in
 	"$DIR"/prefix/*) ;;
