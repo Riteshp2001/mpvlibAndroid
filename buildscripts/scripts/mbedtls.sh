@@ -20,6 +20,8 @@ else
 fi
 ./scripts/config.py set MBEDTLS_PLATFORM_DEV_RANDOM '"/dev/urandom"'
 
+# FFmpeg links these static archives into its shared library on every ABI.
+export CFLAGS="${CFLAGS:-} -fPIC"
 make -j$cores no_test
 make DESTDIR="$prefix_dir" install
 

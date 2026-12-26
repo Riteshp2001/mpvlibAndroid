@@ -93,7 +93,7 @@ v_ci_dav1d=39626fd842c9158c36e48bfeac2da1b6c47e8535
 v_ci_libass=e8d515ae1b7021fa2c888daec730b7a90bd6f276
 v_ci_libplacebo=fongmi
 # Bump when this branch's prefix recipe changes without a version change.
-v_ci_prefix=6
+v_ci_prefix=7
 
 # filename used to uniquely identify a build prefix
 ci_tarball="prefix-fongmi-ndk-${v_ndk}-opengl-vulkan-shaderc-luajit-${v_luajit}-mujs-${v_mujs}-unibreak-${v_unibreak}-harfbuzz-${v_harfbuzz}-fribidi-${v_fribidi}-freetype-${v_freetype}-libxml2-${v_libxml2}-libmysofa-${v_libmysofa}-libaribcaption-${v_libaribcaption}-fontconfig-${v_fontconfig}-mbedtls-${v_mbedtls}-curl-${v_curl}-libbluray-${v_libbluray}-libiconv-${v_libiconv}-uchardet-${v_uchardet}-bzip2-${v_bzip2}-xz-${v_xz}-zstd-${v_zstd}-libarchive-${v_libarchive}-libdvdread-${v_libdvdread}-libdvdnav-${v_libdvdnav}-rubberband-${v_rubberband}-ffmpeg-${v_ci_ffmpeg}-prefix-${v_ci_prefix}-lcms2-${v_lcms2}-omniphony-${v_omniphony}-harletty-${v_harletty}-opus-${v_opus}.tgz"

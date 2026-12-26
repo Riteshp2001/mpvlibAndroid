@@ -13,6 +13,16 @@ else
 	exit 255
 fi
 
+# A driver can return an undocumented sync status during teardown. Apply the
+# local patch during compilation and restore the pinned source on exit.
+gl_sync_patch="$DIR/patches/libplacebo-gl-sync.patch"
+if ! git apply --check "$gl_sync_patch"; then
+    echo "libplacebo GL sync patch needs updating for this source revision." >&2
+    exit 1
+fi
+git apply "$gl_sync_patch"
+trap 'git apply --reverse "$gl_sync_patch"' EXIT
+
 unset CC CXX
 if [ ! -f "$prefix_dir/lib/libshaderc.a" ]; then
 	echo "shaderc dependency is missing: $prefix_dir/lib/libshaderc.a" >&2
