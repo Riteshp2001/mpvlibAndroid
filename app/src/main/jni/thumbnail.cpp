@@ -5,6 +5,7 @@
 #include <chrono>
 #include <unordered_map>
 #include <cmath>
+#include <cstring>
 
 #include <jni.h>
 #include <android/bitmap.h>
@@ -365,9 +366,24 @@ static jobject frame_to_bitmap(JNIEnv *env, AVFrame *frame, int target_dimension
         return NULL;
     }
 
-    void *pixels = NULL;
-    if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS || !pixels) {
-        ALOGE("Thumbnail | Failed to lock bitmap pixels");
+    const size_t row_bytes = static_cast<size_t>(width) * 4;
+    if (info.stride < row_bytes) {
+        env->DeleteLocalRef(bitmap);
+        return NULL;
+    }
+
+    // Give libswscale an FFmpeg-owned backing buffer with aligned rows and
+    // padding. Android only guarantees the bitmap's reported row storage.
+    AVFrame *rgba = av_frame_alloc();
+    if (!rgba) {
+        env->DeleteLocalRef(bitmap);
+        return NULL;
+    }
+    rgba->format = AV_PIX_FMT_RGBA;
+    rgba->width = width;
+    rgba->height = height;
+    if (av_frame_get_buffer(rgba, 32) < 0) {
+        av_frame_free(&rgba);
         env->DeleteLocalRef(bitmap);
         return NULL;
     }
@@ -377,25 +393,37 @@ static jobject frame_to_bitmap(JNIEnv *env, AVFrame *frame, int target_dimension
         width, height, AV_PIX_FMT_RGBA,
         SWS_FAST_BILINEAR, NULL, NULL, NULL
     );
-
     if (!sws_ctx) {
-        ALOGE("Thumbnail | Failed to create scaler");
-        AndroidBitmap_unlockPixels(env, bitmap);
+        av_frame_free(&rgba);
         env->DeleteLocalRef(bitmap);
         return NULL;
     }
 
-    uint8_t *dst_data[4] = { (uint8_t*)pixels };
-    int dst_linesize[4] = { (int)info.stride };
-    int scaled_height = sws_scale(sws_ctx, frame->data, frame->linesize, 0, frame->height, dst_data, dst_linesize);
+    const int scaled_height = sws_scale(
+        sws_ctx, frame->data, frame->linesize, 0, frame->height, rgba->data, rgba->linesize
+    );
     sws_freeContext(sws_ctx);
-    AndroidBitmap_unlockPixels(env, bitmap);
-
-    if (scaled_height <= 0) {
-        ALOGE("Thumbnail | Failed to scale frame");
+    if (scaled_height != height) {
+        av_frame_free(&rgba);
         env->DeleteLocalRef(bitmap);
         return NULL;
     }
+
+    void *pixels = NULL;
+    const int lock_result = AndroidBitmap_lockPixels(env, bitmap, &pixels);
+    if (lock_result != ANDROID_BITMAP_RESULT_SUCCESS || !pixels) {
+        if (lock_result == ANDROID_BITMAP_RESULT_SUCCESS) AndroidBitmap_unlockPixels(env, bitmap);
+        av_frame_free(&rgba);
+        env->DeleteLocalRef(bitmap);
+        return NULL;
+    }
+    auto *destination = static_cast<uint8_t *>(pixels);
+    for (int y = 0; y < height; ++y) {
+        std::memcpy(destination + static_cast<size_t>(y) * info.stride,
+                    rgba->data[0] + static_cast<size_t>(y) * rgba->linesize[0], row_bytes);
+    }
+    AndroidBitmap_unlockPixels(env, bitmap);
+    av_frame_free(&rgba);
 
     return bitmap;
 }
