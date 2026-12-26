@@ -1,0 +1,13 @@
+diff --git a/src/opengl/utils.c b/src/opengl/utils.c
+--- a/src/opengl/utils.c
++++ b/src/opengl/utils.c
+@@ -61,4 +61,8 @@ void gl_poll_callbacks(pl_gpu gpu)
+         default:
+-            pl_unreachable();
++            PL_ERR(gpu, "OpenGL sync wait returned unexpected status 0x%x", (unsigned) res);
++            PL_ARRAY_REMOVE_AT(p->callbacks, 0);
++            gl->DeleteSync(cb.sync);
++            p->failed = true;
++            return;
+         }
+     }
