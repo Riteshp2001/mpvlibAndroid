@@ -38,13 +38,7 @@ else
 	exit 255
 fi
 
-# Omniphony spatial-audio decoder, ported from the upstream mpv-omniphony
-# v0.8.0 orender series to this fork (single combined patch; the font_cache
-# and crossfade patches on this branch are regenerated against the combined
-# tree). liborender is dlopen-loaded at runtime, so no build-time link is
-# needed; the engine/bridges ship in the AAR (scripts/orender.sh).
 bash "$DIR/include/apply-mpv-patches.sh" \
-	../../patches/mpv_omniphony_port.patch \
 	../../patches/mpv_video_shaders.patch \
 	../../patches/mpv_lsfg_layer.patch \
 	../../patches/mpv_android_font_cache.patch \
@@ -103,7 +97,6 @@ meson setup "$build" --cross-file "$prefix_dir"/crossfile.txt \
 	-Djavascript=enabled \
 	-Dlibmpv=true -Dcplayer=false \
 	-Dlibbluray=enabled \
-	-Dorender=enabled \
 	-Dvulkan=enabled \
 	-Dmanpage-build=disabled
 

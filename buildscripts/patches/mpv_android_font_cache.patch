@@ -10,15 +10,14 @@ index b75625efc7..b55fbfe28a 100644
  #include "sub/osd.h"
  #include "video/out/vo.h"
  
-@@ -440,6 +441,8 @@ int mp_initialize(struct MPContext *mpctx, char **options)
+@@ -440,5 +441,7 @@ int mp_initialize(struct MPContext *mpctx, char **options)
  
      mp_load_scripts(mpctx);
  
 +    mp_ass_warm_font_cache(mpctx->global, opts->subs_rend->sub_style);
 +
- #if HAVE_ORENDER
-     mp_orender_overlay_start(mpctx);
- #endif
+     if (opts->force_vo == 2 && handle_force_window(mpctx, false) < 0)
+         return -1;
 diff --git a/sub/ass_mp.c b/sub/ass_mp.c
 index b8e9e5aeab..be8dc01c64 100644
 --- a/sub/ass_mp.c
