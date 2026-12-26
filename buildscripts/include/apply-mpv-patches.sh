@@ -1,5 +1,5 @@
 #!/bin/bash -e
-set -o pipefail
+set -euo pipefail
 
 # All architecture builds share a source checkout. Later patches change the
 # context of earlier ones, so reverse-checking individual patches can only

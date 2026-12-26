@@ -1,6 +1,6 @@
 diff --git a/audio/decode/ad_iamf_iec61937.c b/audio/decode/ad_iamf_iec61937.c
 new file mode 100644
-index 0000000000..dc89e15bc0
+index 0000000..dc89e15
 --- /dev/null
 +++ b/audio/decode/ad_iamf_iec61937.c
 @@ -0,0 +1,549 @@
@@ -555,7 +555,7 @@ index 0000000000..dc89e15bc0
 +};
 diff --git a/audio/decode/ad_iamf_iec61937.h b/audio/decode/ad_iamf_iec61937.h
 new file mode 100644
-index 0000000000..e7aa1592e2
+index 0000000..e7aa159
 --- /dev/null
 +++ b/audio/decode/ad_iamf_iec61937.h
 @@ -0,0 +1,29 @@
@@ -590,7 +590,7 @@ index 0000000000..e7aa1592e2
 +#endif
 diff --git a/audio/decode/ad_orender.c b/audio/decode/ad_orender.c
 new file mode 100644
-index 0000000000..60ea07dc36
+index 0000000..60ea07d
 --- /dev/null
 +++ b/audio/decode/ad_orender.c
 @@ -0,0 +1,1355 @@
@@ -1951,7 +1951,7 @@ index 0000000000..60ea07dc36
 +};
 diff --git a/audio/decode/ad_orender.h b/audio/decode/ad_orender.h
 new file mode 100644
-index 0000000000..a38083ca6d
+index 0000000..a38083c
 --- /dev/null
 +++ b/audio/decode/ad_orender.h
 @@ -0,0 +1,47 @@
@@ -2003,7 +2003,7 @@ index 0000000000..a38083ca6d
 +
 +#endif
 diff --git a/audio/format.c b/audio/format.c
-index df16f5ac91..86b924e7a6 100644
+index df16f5a..86b924e 100644
 --- a/audio/format.c
 +++ b/audio/format.c
 @@ -64,7 +64,7 @@ bool af_fmt_is_int(int format)
@@ -2024,7 +2024,7 @@ index df16f5ac91..86b924e7a6 100644
      case AF_FORMAT_DSD:         return "dsd";
      case AF_FORMAT_RAW_AC3:     return "raw-ac3";
 diff --git a/audio/format.h b/audio/format.h
-index c770d7109c..71f27a02fb 100644
+index c770d71..71f27a0 100644
 --- a/audio/format.h
 +++ b/audio/format.h
 @@ -47,6 +47,9 @@ enum af_format {
@@ -2039,7 +2039,7 @@ index c770d7109c..71f27a02fb 100644
      // 32-bit samples.
 diff --git a/common/orender_abi.h b/common/orender_abi.h
 new file mode 100644
-index 0000000000..8fd0a64a5e
+index 0000000..8fd0a64
 --- /dev/null
 +++ b/common/orender_abi.h
 @@ -0,0 +1,478 @@
@@ -2523,7 +2523,7 @@ index 0000000000..8fd0a64a5e
 +#endif  /* ORENDER_H */
 diff --git a/common/orender_dl.c b/common/orender_dl.c
 new file mode 100644
-index 0000000000..f074a2032f
+index 0000000..f074a20
 --- /dev/null
 +++ b/common/orender_dl.c
 @@ -0,0 +1,448 @@
@@ -2977,7 +2977,7 @@ index 0000000000..f074a2032f
 +}
 diff --git a/common/orender_dl.h b/common/orender_dl.h
 new file mode 100644
-index 0000000000..33e751d5b3
+index 0000000..33e751d
 --- /dev/null
 +++ b/common/orender_dl.h
 @@ -0,0 +1,132 @@
@@ -3114,7 +3114,7 @@ index 0000000000..33e751d5b3
 +
 +#endif
 diff --git a/demux/demux_mkv.c b/demux/demux_mkv.c
-index 96f00d3289..f7405b5012 100644
+index 1b47c7f..5136c4a 100644
 --- a/demux/demux_mkv.c
 +++ b/demux/demux_mkv.c
 @@ -128,6 +128,7 @@ typedef struct mkv_track {
@@ -3125,7 +3125,7 @@ index 96f00d3289..f7405b5012 100644
  
      int default_track;
      int forced_track;
-@@ -1006,6 +1007,8 @@ static void parse_trackentry(struct demuxer *demuxer,
+@@ -1007,6 +1008,8 @@ static void parse_trackentry(struct demuxer *demuxer,
  
      if (entry->n_codec_delay)
          track->codec_delay = entry->codec_delay / 1e9;
@@ -3134,7 +3134,7 @@ index 96f00d3289..f7405b5012 100644
  
      if (entry->n_block_addition_mapping) {
          parse_block_addition_mapping(demuxer, track,
-@@ -1930,6 +1933,11 @@ static const char *const mkv_audio_tags[][2] = {
+@@ -1931,6 +1934,11 @@ static const char *const mkv_audio_tags[][2] = {
      { "A_TTA1",                 "tta" },
      { "A_MLP",                  "mlp" },
      { "A_ATRAC/AT1",            "atrac1" },
@@ -3146,7 +3146,7 @@ index 96f00d3289..f7405b5012 100644
      { NULL },
  };
  
-@@ -2186,6 +2194,11 @@ static int demux_mkv_open_audio(demuxer_t *demuxer, mkv_track_t *track, int idx)
+@@ -2187,6 +2195,11 @@ static int demux_mkv_open_audio(demuxer_t *demuxer, mkv_track_t *track, int idx)
      sh_a->extradata_size = extradata_len;
  
      sh->seek_preroll = track->codec_delay;
@@ -3158,7 +3158,7 @@ index 96f00d3289..f7405b5012 100644
  
      demux_add_sh_stream(demuxer, sh);
  
-@@ -3272,6 +3285,15 @@ static int handle_block(demuxer_t *demuxer, struct block_info *block_info)
+@@ -3294,6 +3307,15 @@ static int handle_block(demuxer_t *demuxer, struct block_info *block_info)
                                               1000000000);
                  if (padding < -INT_MAX || padding > INT_MAX)
                      padding = 0;
@@ -3175,10 +3175,10 @@ index 96f00d3289..f7405b5012 100644
                  if (padding < 0 && i == 0)
                      start = -padding;
 diff --git a/filters/f_decoder_wrapper.c b/filters/f_decoder_wrapper.c
-index 18b1ea1832..8aa4684299 100644
+index 3dcb420..fd63673 100644
 --- a/filters/f_decoder_wrapper.c
 +++ b/filters/f_decoder_wrapper.c
-@@ -501,6 +501,26 @@ struct mp_decoder_list *audio_decoder_list(void)
+@@ -517,6 +517,26 @@ struct mp_decoder_list *audio_decoder_list(void)
      return list;
  }
  
@@ -3205,7 +3205,7 @@ index 18b1ea1832..8aa4684299 100644
  // Call with cache_lock held. A rejected DTS-HD output only changes the current
  // decoder's negotiation; preserve the user's codec list for other streams.
  static const char *passthrough_codecs(struct priv *p)
-@@ -570,6 +590,44 @@ static bool reinit_decoder(struct priv *p, bool reset)
+@@ -628,6 +648,44 @@ static bool reinit_decoder(struct priv *p, bool reset)
                  }
              }
          }
@@ -3251,24 +3251,19 @@ index 18b1ea1832..8aa4684299 100644
  
      if (!driver)
 diff --git a/filters/f_decoder_wrapper.h b/filters/f_decoder_wrapper.h
-index cb0fabdac0..bc81fb1f16 100644
+index 93bfe5f..63c467d 100644
 --- a/filters/f_decoder_wrapper.h
 +++ b/filters/f_decoder_wrapper.h
-@@ -94,6 +94,13 @@ enum dec_ctrl {
+@@ -100,6 +100,8 @@ enum dec_ctrl {
      // int*: extra hw surfaces retained
      VDCTRL_SET_EXTRA_HW_FRAMES,
      VDCTRL_CHECK_FORCED_EOF,
-+    // struct mp_aframe*: this frame of the decoder's is about to be handed
-+    // to the audio output (ad_iamf_iec61937.c)
 +    ADCTRL_IAMF_BURST_SENT,
-+    // bool*: whether the decoder may output a compressed bitstream; false
-+    // once the audio output has refused one (sent right after creation, to a
-+    // decoder that makes that choice itself: ad_orender.c)
 +    ADCTRL_SET_SPDIF_ALLOWED,
+     VDCTRL_GET_HDR10PLUS_STATE, // enum vd_hdr10plus_state *
+     VDCTRL_FALLBACK_HDR10PLUS,
      VDCTRL_GET_CODEC_NAME, // const char **, initialized decoder implementation
- };
- 
-@@ -141,6 +148,10 @@ extern const struct mp_decoder_fns ad_lavc;
+@@ -152,6 +154,10 @@ extern const struct mp_decoder_fns ad_lavc;
  extern const struct mp_decoder_fns ad_spdif;
  extern const struct mp_decoder_fns ad_passthrough;
  extern const struct mp_decoder_fns ad_dsd;
@@ -3277,13 +3272,13 @@ index cb0fabdac0..bc81fb1f16 100644
 +extern const struct mp_decoder_fns ad_iamf_iec61937;
 +#endif
  
- // Convenience wrapper for lavc based decoders. Treat lavc_state as private;
- // init to all-0 on init and resets.
+ bool ad_lavc_is_software_decoder(const char *decoder);
+ enum mp_decoder_mode {
 diff --git a/meson.build b/meson.build
-index ff88ae93be..ac024371d4 100644
+index 265bf49..0ee3f59 100644
 --- a/meson.build
 +++ b/meson.build
-@@ -736,6 +736,17 @@ if features['libarchive']
+@@ -744,6 +744,17 @@ if features['libarchive']
                       'stream/stream_libarchive.c')
  endif
  
@@ -3302,7 +3297,7 @@ index ff88ae93be..ac024371d4 100644
  features += {'libavdevice': libavdevice.found()}
  if features['libavdevice']
 diff --git a/meson.options b/meson.options
-index 32110828fe..e042000ccc 100644
+index 3211082..e042000 100644
 --- a/meson.options
 +++ b/meson.options
 @@ -19,6 +19,7 @@ option('jpeg', type: 'feature', value: 'auto', description: 'libjpeg image write
@@ -3314,7 +3309,7 @@ index 32110828fe..e042000ccc 100644
  option('libcurl', type: 'feature', value: 'auto', description: 'libcurl-based stream backend')
  option('lua',
 diff --git a/options/options.c b/options/options.c
-index 3b90ae517c..2f1daa989b 100644
+index 8be56ba..cfbf311 100644
 --- a/options/options.c
 +++ b/options/options.c
 @@ -76,6 +76,10 @@ extern const struct m_sub_options demux_sbr_conf;
@@ -3328,7 +3323,7 @@ index 3b90ae517c..2f1daa989b 100644
  extern const struct m_sub_options hwdec_conf;
  extern const struct m_sub_options input_config;
  extern const struct m_sub_options encode_config;
-@@ -760,6 +764,10 @@ static const m_option_t mp_opts[] = {
+@@ -762,6 +766,10 @@ static const m_option_t mp_opts[] = {
      {"", OPT_SUBSTRUCT(dec_wrapper, dec_wrapper_conf)},
      {"", OPT_SUBSTRUCT(vd_lavc_params, vd_lavc_conf)},
      {"ad-lavc", OPT_SUBSTRUCT(ad_lavc_params, ad_lavc_conf)},
@@ -3340,10 +3335,10 @@ index 3b90ae517c..2f1daa989b 100644
      {"", OPT_SUBSTRUCT(hwdec_opts, hwdec_conf)},
  
 diff --git a/options/options.h b/options/options.h
-index 1c8eaed26c..b12f847ca3 100644
+index 708b866..770e867 100644
 --- a/options/options.h
 +++ b/options/options.h
-@@ -436,6 +436,10 @@ typedef struct MPOpts {
+@@ -438,6 +438,10 @@ typedef struct MPOpts {
  
      struct vd_lavc_params *vd_lavc_params;
      struct ad_lavc_params *ad_lavc_params;
@@ -3355,7 +3350,7 @@ index 1c8eaed26c..b12f847ca3 100644
      struct hwdec_opts *hwdec_opts;
  
 diff --git a/player/audio.c b/player/audio.c
-index 328d110070..5d56f931a4 100644
+index 913c134..25ef28d 100644
 --- a/player/audio.c
 +++ b/player/audio.c
 @@ -22,6 +22,7 @@
@@ -3377,7 +3372,7 @@ index 328d110070..5d56f931a4 100644
  
  enum {
      AD_OK = 0,
-@@ -859,6 +864,19 @@ static void ao_process(struct mp_filter *f)
+@@ -883,6 +888,19 @@ static void ao_process(struct mp_filter *f)
          } else if (ao_c->track && ao_c->track->dec) {
              mp_decoder_wrapper_accept_passthrough(ao_c->track->dec, af);
          }
@@ -3397,7 +3392,7 @@ index 328d110070..5d56f931a4 100644
          mp_pin_in_write(ao_c->queue_filter->pins[0], frame);
      } else if (frame.type == MP_FRAME_EOF) {
          MP_VERBOSE(mpctx, "audio filter EOF\n");
-@@ -1000,6 +1018,12 @@ void fill_audio_out_buffers(struct MPContext *mpctx)
+@@ -1024,6 +1042,12 @@ void fill_audio_out_buffers(struct MPContext *mpctx)
  
      update_throttle(mpctx);
  
@@ -3411,10 +3406,10 @@ index 328d110070..5d56f931a4 100644
      if (!ao_c)
          return;
 diff --git a/player/core.h b/player/core.h
-index a8910ebb44..760fa5622e 100644
+index 93267dd..c600f64 100644
 --- a/player/core.h
 +++ b/player/core.h
-@@ -708,6 +708,9 @@ bool mp_load_scripts(struct MPContext *mpctx);
+@@ -714,6 +714,9 @@ bool mp_load_scripts(struct MPContext *mpctx);
  void mp_load_builtin_scripts(struct MPContext *mpctx);
  int64_t mp_load_user_script(struct MPContext *mpctx, const char *fname);
  
@@ -3425,7 +3420,7 @@ index a8910ebb44..760fa5622e 100644
  void redraw_subs(struct MPContext *mpctx);
  void reset_subtitle_state(struct MPContext *mpctx);
 diff --git a/player/main.c b/player/main.c
-index 2fbb19d602..b75625efc7 100644
+index 2fbb19d..b75625e 100644
 --- a/player/main.c
 +++ b/player/main.c
 @@ -440,6 +440,10 @@ int mp_initialize(struct MPContext *mpctx, char **options)
@@ -3441,7 +3436,7 @@ index 2fbb19d602..b75625efc7 100644
  
 diff --git a/player/orender_overlay.c b/player/orender_overlay.c
 new file mode 100644
-index 0000000000..8b5df0dfe2
+index 0000000..8b5df0d
 --- /dev/null
 +++ b/player/orender_overlay.c
 @@ -0,0 +1,417 @@

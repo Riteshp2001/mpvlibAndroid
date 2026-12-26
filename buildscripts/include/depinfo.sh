@@ -90,7 +90,9 @@ dep_mpv_android=(mpv)
 v_ci_ffmpeg=release-9.1-fongmi
 v_ci_uavs3d=e72f7c34be2f4de725c1ae498e8c4f3559e99b5b
 v_ci_dav1d=39626fd842c9158c36e48bfeac2da1b6c47e8535
-v_ci_libass=e8d515ae1b7021fa2c888daec730b7a90bd6f276
+# FongMi/mpv-android fongmi@c7f3159 pins libass for the TTML patch stack.
+v_ci_libass=cd8fce77b7d7886cee431d8a8b168779df518596
+v_ci_mpv=9bdb196515f473296b37b382b292e007ea9e8013
 v_ci_libplacebo=fongmi
 # Bump when this branch's prefix recipe changes without a version change.
 v_ci_prefix=7

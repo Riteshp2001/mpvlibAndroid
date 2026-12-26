@@ -241,7 +241,7 @@ export WGET="wget --progress=bar:force"
 
 if [[ "$1" == export || "$1" == install ]]; then
 	MPV_GIT_COMMIT=$(resolve_mpv_commit \
-		"${MPV_GIT_COMMIT:-}" "$MPV_GIT_URL" "$MPV_GIT_REF")
+		"${MPV_GIT_COMMIT:-$v_ci_mpv}" "$MPV_GIT_URL" "$MPV_GIT_REF")
 	FFMPEG_GIT_COMMIT=$(resolve_ci_commit \
 		"${FFMPEG_GIT_COMMIT:-}" "$ffmpeg_repository" "$v_ci_ffmpeg" FFmpeg)
 	DAV1D_GIT_COMMIT=$(resolve_ci_commit \
@@ -371,14 +371,13 @@ elif [ "$1" = "install" ]; then
 	IN_CI=1 ./include/download-sdk.sh
 
 	msg "Fetching mpv"
-	if [ ! -d deps/mpv ]; then
-		git clone --depth 1 --branch "$MPV_GIT_REF" "$MPV_GIT_URL" deps/mpv
-	else
-		git -C deps/mpv fetch --depth 1 origin "$MPV_GIT_REF"
-		git -C deps/mpv reset --hard FETCH_HEAD
+	if [ ! -d deps/mpv/.git ]; then
+		git init -q deps/mpv
 	fi
+	git -C deps/mpv fetch --depth 1 "$MPV_GIT_URL" "$MPV_GIT_COMMIT"
+	git -C deps/mpv checkout --force --detach FETCH_HEAD
 	if [[ $(git -C deps/mpv rev-parse --verify 'HEAD^{commit}') != "$MPV_GIT_COMMIT" ]]; then
-		echo "mpv source revision changed after cache resolution; retry the build." >&2
+		echo "The fetched mpv revision did not match the requested commit." >&2
 		exit 1
 	fi
 

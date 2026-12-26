@@ -46,14 +46,11 @@ fi
 bash "$DIR/include/apply-mpv-patches.sh" \
 	../../patches/mpv_omniphony_port.patch \
 	../../patches/mpv_video_shaders.patch \
-	../../patches/mpv_android_fdsan_fork.patch \
 	../../patches/mpv_lsfg_layer.patch \
 	../../patches/mpv_android_font_cache.patch \
-	../../patches/mpv_android_video_rect.patch \
 	../../patches/mpv_android_pause_passthrough.patch \
 	../../patches/mpv_sub_back_radius.patch \
 	../../patches/mpv_gpu_hwdec_padding.patch \
-	../../patches/mpv_android_timer_fallback.patch \
 	../../patches/mpv_precise_scrubbing.patch \
 	../../patches/mpv_audio_skip_silence.patch \
 	../../patches/mpv_audio_crossfade.patch \
