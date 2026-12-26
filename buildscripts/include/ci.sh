@@ -371,7 +371,14 @@ elif [ "$1" = "install" ]; then
 	if [ ! -d deps/mpv/.git ]; then
 		git init -q deps/mpv
 	fi
-	git -C deps/mpv fetch --depth 1 "$MPV_GIT_URL" "$MPV_GIT_COMMIT"
+	# Keep the fetched repository URL available for the renderer SDK provenance.
+	# A fetch using only a raw URL does not create a Git remote.
+	if git -C deps/mpv remote get-url origin >/dev/null 2>&1; then
+		git -C deps/mpv remote set-url origin "$MPV_GIT_URL"
+	else
+		git -C deps/mpv remote add origin "$MPV_GIT_URL"
+	fi
+	git -C deps/mpv fetch --depth 1 origin "$MPV_GIT_COMMIT"
 	git -C deps/mpv checkout --force --detach FETCH_HEAD
 	if [[ $(git -C deps/mpv rev-parse --verify 'HEAD^{commit}') != "$MPV_GIT_COMMIT" ]]; then
 		echo "The fetched mpv revision did not match the requested commit." >&2
