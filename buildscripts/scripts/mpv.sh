@@ -49,7 +49,8 @@ bash "$DIR/include/apply-mpv-patches.sh" \
 	../../patches/mpv_audio_skip_silence.patch \
 	../../patches/mpv_audio_crossfade.patch \
 	../../patches/mpv-speed-audio-history-fongmi.patch \
-	../../patches/mpv-speed-queue-trim-fongmi.patch
+	../../patches/mpv-speed-queue-trim-fongmi.patch \
+	../../patches/mpv_vulkan_hdr_direct.patch
 
 unset CC CXX # meson wants these unset
 

@@ -1,0 +1,155 @@
+diff --git a/video/out/gpu/hwdec.h b/video/out/gpu/hwdec.h
+index 6982838..6596cc2 100644
+--- a/video/out/gpu/hwdec.h
++++ b/video/out/gpu/hwdec.h
+@@ -80,6 +80,9 @@ struct ra_hwdec_mapper {
+     // Map source crop coordinates into dst_params.crop instead of assuming
+     // the mapped texture has the same geometry as the decoded frame.
+     bool dst_params_map_coordinates;
++    // This mapper retains the imported AHardwareBuffer for point-sampled
++    // redraws. Only set after direct Vulkan import actually succeeds.
++    bool direct_ahb;
+     // Optional semantic mapping for a single carrier texture. Zero components
+     // uses the normal mapping inferred from dst_params.imgfmt.
+     int dst_num_components;
+diff --git a/video/out/gpu_next/video.c b/video/out/gpu_next/video.c
+index bdd4b8b..4772186 100644
+--- a/video/out/gpu_next/video.c
++++ b/video/out/gpu_next/video.c
+@@ -139,7 +139,7 @@ struct mppl_video {
+     struct hwdec_slot hwdec;
+     struct hwdec_slot el_hwdec;
+     pl_dispatch hwdec_dispatch;
+-    bool recycle_hwdec_snapshots;
++    bool point_hwdec;
+     // Owns a source waiting for an external image, before queue handoff.
+     struct mp_image *pending_frame;
+     struct source_frame **source_frames;
+@@ -719,6 +719,7 @@ struct frame_priv {
+     pl_tex native_tex[4];
+     struct pl_frame native_frame, view_frame;
+     bool native_ready;
++    bool direct_hdr;
+     enum pl_source_peak_status peak_status;
+     struct source_frame *source;
+     bool reset_preload;
+@@ -1059,7 +1060,7 @@ static void destroy_hwdec_snapshot(pl_gpu gpu, struct hwdec_snapshot *snapshot)
+ static void retire_hwdec_snapshot(struct mppl_video *p, struct hwdec_slot *s,
+                                   struct hwdec_snapshot *snapshot)
+ {
+-    if (p->recycle_hwdec_snapshots) {
++    if (p->point_hwdec) {
+         for (int n = 0; n < snapshot->frame.num_planes; n++) {
+             // The source is unreferenced by the queue and the source cache.
+             // The next copy records its overwrite on the same GPU.
+@@ -1375,10 +1376,10 @@ static bool copy_fel_snapshot_planes(struct mppl_video *p,
+     return true;
+ }
+ 
+-static int snapshot_hwdec_frame(struct mppl_video *p, struct hwdec_slot *slot,
++static int prepare_hwdec_frame(struct mppl_video *p, struct hwdec_slot *slot,
+                                  struct ra_hwdec *hwdec, struct mp_image *owner,
+                                  struct mp_image *mpi, bool measure,
+-                                 struct hwdec_snapshot *out)
++                                 struct hwdec_snapshot *out, bool *direct_hdr)
+ {
+     if (out->ready)
+         return 1;
+@@ -1387,6 +1388,17 @@ static int snapshot_hwdec_frame(struct mppl_video *p, struct hwdec_slot *slot,
+     if (ret < 0)
+         return ret;
+ 
++    // Point playback queues only the current frame. Leave the import in its
++    // slot for hwdec_acquire/release, including redraws and screenshots.
++    // Check the actual backend after preload: auto can fall back to conversion.
++    if (direct_hdr && p->point_hwdec && slot->mapper->direct_ahb &&
++        hwdec->role == HWDEC_ROLE_DEFAULT && !mpi->enhancement_layer &&
++        !(mpi->fields & MP_IMGFIELD_INTERLACED) &&
++        pl_color_transfer_is_hdr(mpi->params.color.transfer)) {
++        *direct_hdr = true;
++        return 1;
++    }
++
+     struct hwdec_snapshot snapshot = {
+         .params = slot->mapper->dst_params,
+         .mapped_coordinates = slot->mapper->dst_params_map_coordinates,
+@@ -2307,11 +2319,14 @@ static void update_source_policy(struct mppl_video *p, float ref_luma,
+ 
+ static bool submit_source_frames(struct mppl_video *p)
+ {
+-    const struct pl_peak_detect_params *peak = p->pars->params.peak_detect_params;
+     struct pl_source_frame source;
+     for (int i = 0; pl_queue_peek(p->queue, i, &source); i++) {
+         struct mp_image *mpi = source.frame_data;
+         struct frame_priv *fp = mpi->priv;
++        // Keep the source timeline intact without an extra acquire for peak
++        // measurement. A queue may also contain older snapshotted entries.
++        const struct pl_peak_detect_params *peak =
++            fp->direct_hdr ? NULL : p->pars->params.peak_detect_params;
+         struct pl_frame native;
+         if (peak) {
+             if (!prepare_native_frame(mpi))
+@@ -2369,10 +2384,8 @@ static int preload_deferred_hwdec_frame(struct mppl_video *p,
+     const struct ra_hwdec_mapper_driver *driver =
+         fp->hwdec ? fp->hwdec->driver->mapper : NULL;
+     if (hwdec_driver_needs_snapshot(p, driver)) {
+-        // A MediaCodec output is consumable once. Materialize it before a
+-        // later preload can replace the shared mapper's current image.
+-        int ret = snapshot_hwdec_frame(p, &p->hwdec, fp->hwdec, mpi, source,
+-                                       true, &fp->source->snapshot);
++        int ret = prepare_hwdec_frame(p, &p->hwdec, fp->hwdec, mpi, source,
++                                      true, &fp->source->snapshot, &fp->direct_hdr);
+         if (ret < 0) {
+             fp->source->failed = ret != RA_HWDEC_MAP_RETRY;
+             return ret;
+@@ -2397,9 +2410,9 @@ static int preload_deferred_hwdec_frame(struct mppl_video *p,
+         const struct ra_hwdec_mapper_driver *el_driver =
+             fp->el_hwdec ? fp->el_hwdec->driver->mapper : NULL;
+         if (hwdec_driver_needs_snapshot(p, el_driver)) {
+-            int ret = snapshot_hwdec_frame(
++            int ret = prepare_hwdec_frame(
+                 p, &p->el_hwdec, fp->el_hwdec, mpi, el, false,
+-                &fp->source->el_snapshot);
++                &fp->source->el_snapshot, NULL);
+             if (ret < 0) {
+                 fp->source->failed = ret != RA_HWDEC_MAP_RETRY;
+                 return ret;
+@@ -3016,7 +3029,7 @@ bool mppl_video_begin_frame(struct mppl_video *p, struct vo_frame *frame,
+     bool point_hwdec = frame->current && !motion && !can_interpolate &&
+                        !pars->params.frame_mixer && !queue_fields &&
+                        source_consumes_decoder_output(p, frame->current);
+-    p->recycle_hwdec_snapshots = point_hwdec;
++    p->point_hwdec = point_hwdec;
+     if (!point_hwdec) {
+         clear_snapshot_spares(p, &p->hwdec);
+         clear_snapshot_spares(p, &p->el_hwdec);
+@@ -3367,6 +3380,8 @@ bool mppl_video_render_frame(struct mppl_video *p, struct vo_frame *frame,
+             struct pl_frame *image = (struct pl_frame *) mix.frames[i];
+             struct mp_image *mpi = image->user_data;
+             struct frame_priv *fp = mpi->priv;
++            if (fp->direct_hdr)
++                params.peak_detect_params = NULL;
+             struct pl_rect2df source_bounds =
+                 apply_source_crop(image, p->src, p->image_params.w,
+                                   p->image_params.h, fp);
+@@ -3708,6 +3723,8 @@ void mppl_video_screenshot(struct mppl_video *p, struct voctrl_screenshot *args)
+     }
+ 
+     struct frame_priv *fp = mpi->priv;
++    if (fp->direct_hdr)
++        params.peak_detect_params = NULL;
+     struct pl_rect2df source_bounds =
+         apply_source_crop(&image, src, mpi->params.w, mpi->params.h, fp);
+     apply_crop(&target, dst, fbo->params.w, fbo->params.h);
+diff --git a/video/out/hwdec/hwdec_aimagereader_vk.c b/video/out/hwdec/hwdec_aimagereader_vk.c
+index 2c701e5..35cef3a 100644
+--- a/video/out/hwdec/hwdec_aimagereader_vk.c
++++ b/video/out/hwdec/hwdec_aimagereader_vk.c
+@@ -303,6 +303,7 @@ int aimagereader_vk_map(struct aimagereader_vk *p, AImage *image,
+         p->direct, image, buffer, crop, data_space, frame, acquire_fence);
+     if (result == 0) {
+         p->direct_mapped = true;
++        p->mapper->direct_ahb = true;
+         goto done;
+     }
+     if (result != AIMAGEREADER_VK_MAP_UNSUPPORTED)
