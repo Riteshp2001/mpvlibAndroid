@@ -241,9 +241,11 @@ jobs:
             ccache-${{ runner.os }}-${{ matrix.variant }}-
 
       - name: Install system dependencies
+        timeout-minutes: 15
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=45 -o Acquire::https::Timeout=45)
+          sudo apt-get "${apt_options[@]}" update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_options[@]}" install -y \
             autoconf \
             ant \
             automake \
