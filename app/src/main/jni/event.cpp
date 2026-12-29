@@ -1,6 +1,4 @@
-#include <future>
 #include <jni.h>
-#include <utility>
 
 #include <mpv/client.h>
 
@@ -134,18 +132,10 @@ static void finishShutdown(JNIEnv *env, bool force)
     g_shutdown_requested = false;
 }
 
-void *event_thread(void *arg)
+// The Java Thread invokes this entry point with its own valid, thread-local JNIEnv.
+extern "C" jni_func(void, runEventLoop);
+jni_func(void, runEventLoop)
 {
-    JavaVM *const vm = g_vm;
-    JNIEnv *env = NULL;
-    {
-        auto attached = std::move(*static_cast<std::promise<bool> *>(arg));
-        const bool ready = acquire_jni_env(vm, &env) && env;
-        attached.set_value(ready);
-        if (!ready)
-            return NULL;
-    }
-
     while (1) {
         mpv_event *mp_event;
         mpv_event_property *mp_property = NULL;
@@ -161,12 +151,18 @@ void *event_thread(void *arg)
         if (mp_event->event_id == MPV_EVENT_NONE)
             continue;
 
-        switch (mp_event->event_id) {
-        case MPV_EVENT_SHUTDOWN:
+        if (mp_event->event_id == MPV_EVENT_SHUTDOWN) {
             ALOGV("event: %s\n", mpv_event_name(mp_event->event_id));
             g_shutdown_requested = true;
             finishShutdown(env, false);
-            goto done;
+            break;
+        }
+        if (env->PushLocalFrame(64) < 0) {
+            ALOGE("failed to allocate JNI event-local frame");
+            env->ExceptionClear();
+            continue;
+        }
+        switch (mp_event->event_id) {
         case MPV_EVENT_LOG_MESSAGE:
             msg = (mpv_event_log_message*)mp_event->data;
             ALOGV("[%s:%s] %s", msg->prefix, msg->level, msg->text);
@@ -192,10 +188,6 @@ void *event_thread(void *arg)
             break;
         }
         clearJavaCallbackException(env);
+        env->PopLocalFrame(NULL);
     }
-
-done:
-    vm->DetachCurrentThread();
-
-    return NULL;
 }

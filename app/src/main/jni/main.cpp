@@ -3,14 +3,12 @@
 #include <string.h>
 #include <locale.h>
 #include <atomic>
-#include <future>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <mpv/client.h>
 
-#include <pthread.h>
 
 extern "C" {
     #include <libavcodec/jni.h>
@@ -44,7 +42,6 @@ std::atomic<bool> g_shutdown_requested(false);
 std::atomic<bool> g_force_shutdown(false);
 std::mutex g_mpv_mutex;
 
-static pthread_t event_thread_id;
 static jobject global_appctx;
 static constexpr int kMaxCommandArguments = 128;
 
@@ -164,24 +161,18 @@ jni_func(void, init) {
     }
 
     g_force_shutdown = false;
-    std::promise<bool> attached;
-    auto ready = attached.get_future();
-    result = pthread_create(&event_thread_id, NULL, event_thread, &attached);
-    if (result != 0) {
-        throw_error_code(env, "pthread_create", result, strerror(result));
+    jmethodID start = env->GetStaticMethodID(mpv_MPVLib, "startEventThread", "()V");
+    if (!start) {
         destroy_mpv_context();
         return;
     }
-    pthread_setname_np(event_thread_id, "event_thread");
-    result = pthread_detach(event_thread_id);
-    if (result != 0)
-        ALOGE("pthread_detach failed (%d: %s)", result, strerror(result));
-    if (!ready.get()) {
-        destroy_mpv_context();
-        throw_java_exception(env, "failed to attach mpv event thread to Java VM");
-        return;
-    }
+    // Publish startup before Java starts the worker. The mutex prevents shutdown racing init.
     g_event_thread_started = true;
+    env->CallStaticVoidMethod(mpv_MPVLib, start);
+    if (env->ExceptionCheck()) {
+        g_event_thread_started = false;
+        destroy_mpv_context();
+    }
 }
 
 jni_func(jint, destroy) {

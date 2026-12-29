@@ -54,6 +54,15 @@ object MPVLib {
 
     external fun create(appctx: Context)
     external fun init()
+
+    // A JVM-created thread already has a JNIEnv; do not attach a native pthread to ART.
+    private external fun runEventLoop()
+
+    @JvmStatic
+    private fun startEventThread() {
+        Thread({ runEventLoop() }, "event_thread").start()
+    }
+
     private external fun destroyNative(): Int
     external fun attachSurface(surface: Surface)
     external fun replaceSurface(surface: Surface)
