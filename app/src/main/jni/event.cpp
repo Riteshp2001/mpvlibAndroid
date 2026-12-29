@@ -84,13 +84,10 @@ static void sendLogMessageToJava(JNIEnv *env, mpv_event_log_message *msg)
         env->DeleteLocalRef(jtext);
 }
 
-void *event_thread(void *arg)
+// The Java Thread invokes this entry point with its own valid, thread-local JNIEnv.
+extern "C" jni_func(void, runEventLoop);
+jni_func(void, runEventLoop)
 {
-    JNIEnv *env = NULL;
-    acquire_jni_env(g_vm, &env);
-    if (!env)
-        die("failed to acquire java env");
-
     while (1) {
         mpv_event *mp_event;
         mpv_event_property *mp_property = NULL;
@@ -104,6 +101,11 @@ void *event_thread(void *arg)
         if (mp_event->event_id == MPV_EVENT_NONE)
             continue;
 
+        if (env->PushLocalFrame(64) < 0) {
+            ALOGE("failed to allocate JNI event-local frame");
+            env->ExceptionClear();
+            continue;
+        }
         switch (mp_event->event_id) {
         case MPV_EVENT_LOG_MESSAGE:
             msg = (mpv_event_log_message*)mp_event->data;
@@ -122,9 +124,11 @@ void *event_thread(void *arg)
             mpv_free_node_contents(&event_node);
             break;
         }
+        if (env->ExceptionCheck()) {
+            ALOGE("java event callback raised an exception");
+            env->ExceptionDescribe();
+            env->ExceptionClear();
+        }
+        env->PopLocalFrame(NULL);
     }
-
-    g_vm->DetachCurrentThread();
-
-    return NULL;
 }

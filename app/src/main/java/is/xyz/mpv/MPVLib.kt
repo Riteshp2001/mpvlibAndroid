@@ -23,6 +23,38 @@ object MPVLib {
 
     external fun create(appctx: Context)
     external fun init()
+
+    // A JVM-created thread already has a JNIEnv; do not attach a native pthread to ART.
+    private external fun runEventLoop()
+    private var eventThread: Thread? = null
+
+    @JvmStatic
+    private fun startEventThread() {
+        check(eventThread == null) { "mpv event thread is already running" }
+        val thread = Thread({ runEventLoop() }, "event_thread")
+        thread.start()
+        eventThread = thread
+    }
+
+    @JvmStatic
+    private fun awaitEventThread() {
+        val thread = eventThread ?: return
+        check(thread !== Thread.currentThread()) { "Cannot destroy mpv from its event callback" }
+        var interrupted = false
+        try {
+            while (thread.isAlive) {
+                try {
+                    thread.join()
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                }
+            }
+            eventThread = null
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt()
+        }
+    }
+
     private external fun destroyNative()
     external fun attachSurface(surface: Surface)
     external fun detachSurface()

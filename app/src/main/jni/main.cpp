@@ -7,7 +7,6 @@
 
 #include <mpv/client.h>
 
-#include <pthread.h>
 
 extern "C" {
     #include <libavcodec/jni.h>
@@ -34,7 +33,6 @@ JavaVM *g_vm;
 mpv_handle *g_mpv;
 std::atomic<bool> g_event_thread_request_exit(false);
 
-static pthread_t event_thread_id;
 static jobject global_appctx;
 
 static void prepare_environment(JNIEnv *env, jobject appctx) {
@@ -79,9 +77,9 @@ jni_func(void, init) {
         die("mpv init failed");
 
     g_event_thread_request_exit = false;
-    if (pthread_create(&event_thread_id, NULL, event_thread, NULL) != 0)
-        die("thread create failed");
-    pthread_setname_np(event_thread_id, "event_thread");
+    jmethodID start = env->GetStaticMethodID(mpv_MPVLib, "startEventThread", "()V");
+    if (start)
+        env->CallStaticVoidMethod(mpv_MPVLib, start);
 }
 
 jni_func(void, destroyNative) {
@@ -93,7 +91,12 @@ jni_func(void, destroyNative) {
     // poke event thread and wait for it to exit
     g_event_thread_request_exit = true;
     mpv_wakeup(g_mpv);
-    pthread_join(event_thread_id, NULL);
+    jmethodID await = env->GetStaticMethodID(mpv_MPVLib, "awaitEventThread", "()V");
+    if (!await)
+        return;
+    env->CallStaticVoidMethod(mpv_MPVLib, await);
+    if (env->ExceptionCheck())
+        return;
 
     release_surface(env);
     mpv_terminate_destroy(g_mpv);
