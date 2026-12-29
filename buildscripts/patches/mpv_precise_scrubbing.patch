@@ -1,5 +1,5 @@
 diff --git a/DOCS/man/options.rst b/DOCS/man/options.rst
-index 7df5dbe..9c73f65 100644
+index 7dfb1a1f3..23a4aeae6 100644
 --- a/DOCS/man/options.rst
 +++ b/DOCS/man/options.rst
 @@ -432,6 +432,20 @@ Playback Control
@@ -24,10 +24,10 @@ index 7df5dbe..9c73f65 100644
      Controls how to seek in files. Note that if the index is missing from a
      file, it will be built on the fly by default, so you don't need to change
 diff --git a/options/options.c b/options/options.c
-index 31cf0eb..b698085 100644
+index 450eeb338..626b26746 100644
 --- a/options/options.c
 +++ b/options/options.c
-@@ -945,6 +945,7 @@ static const m_option_t mp_opts[] = {
+@@ -937,6 +937,7 @@ static const m_option_t mp_opts[] = {
          {"no", -1}, {"absolute", 0}, {"yes", 1}, {"always", 1}, {"default", 2})},
      {"hr-seek-demuxer-offset", OPT_FLOAT(hr_seek_demuxer_offset)},
      {"hr-seek-framedrop", OPT_BOOL(hr_seek_framedrop)},
@@ -35,7 +35,7 @@ index 31cf0eb..b698085 100644
      {"autosync", OPT_CHOICE(autosync, {"no", -1}), M_RANGE(0, 10000)},
  
      {"term-osd", OPT_CHOICE(term_osd,
-@@ -1111,6 +1112,7 @@ static const struct MPOpts mp_default_opts = {
+@@ -1103,6 +1104,7 @@ static const struct MPOpts mp_default_opts = {
      .chapter_seek_threshold = 5.0,
      .hr_seek = 2,
      .hr_seek_framedrop = true,
@@ -44,7 +44,7 @@ index 31cf0eb..b698085 100644
      .sync_max_audio_change = 0.125,
      .sync_max_factor = 5,
 diff --git a/options/options.h b/options/options.h
-index 556dee5..e2f9225 100644
+index 72b8c6ceb..a3caaf9d4 100644
 --- a/options/options.h
 +++ b/options/options.h
 @@ -312,6 +312,7 @@ typedef struct MPOpts {
@@ -56,10 +56,10 @@ index 556dee5..e2f9225 100644
      float default_max_pts_correction;
      int autosync;
 diff --git a/player/core.h b/player/core.h
-index c600f64..d4f0c3d 100644
+index a830a8db1..2c64f4be8 100644
 --- a/player/core.h
 +++ b/player/core.h
-@@ -431,6 +431,9 @@ typedef struct MPContext {
+@@ -434,6 +434,9 @@ typedef struct MPContext {
  
      // used to prevent hanging in some error cases
      double start_timestamp;
@@ -70,10 +70,10 @@ index c600f64..d4f0c3d 100644
      // Timestamp from the last time some timing functions read the
      // current time, in nanoseconds.
 diff --git a/player/playloop.c b/player/playloop.c
-index c9b797f..16c5a10 100644
+index 67c4126d0..84c69473b 100644
 --- a/player/playloop.c
 +++ b/player/playloop.c
-@@ -239,17 +239,37 @@ void step_frame_mute(struct MPContext *mpctx, bool mute)
+@@ -239,18 +239,39 @@ void step_frame_mute(struct MPContext *mpctx, bool mute)
  }
  
  // Clear some playback-related fields on file loading or after seeks.
@@ -84,6 +84,8 @@ index c9b797f..16c5a10 100644
  {
 -    if (mpctx->video_out)
 -        vo_prepare_decoder_flush(mpctx->video_out);
+-    // Release queued video frames before a decoder can reopen the same Surface.
+-    reset_video_state(mpctx);
 -    mp_filter_reset(mpctx->filter_root);
 +    struct mp_image *last_frame = NULL;
 +    if (keep_decoding) {
@@ -98,14 +100,16 @@ index c9b797f..16c5a10 100644
 +        // Audio past the start clipping that did not reach the AO yet.
 +        if (mpctx->ao_chain)
 +            mp_filter_reset(mpctx->ao_chain->queue_filter);
++        reset_video_state(mpctx);
++        mpctx->saved_frame = last_frame;
 +    } else {
 +        if (mpctx->video_out)
 +            vo_prepare_decoder_flush(mpctx->video_out);
++        // Release queued video frames before a decoder can reopen the same Surface.
++        reset_video_state(mpctx);
 +        mp_filter_reset(mpctx->filter_root);
 +    }
  
-     reset_video_state(mpctx);
-+    mpctx->saved_frame = last_frame;
      reset_audio_state(mpctx);
 -    reset_subtitle_state(mpctx);
 +    // Without a demuxer seek nothing would send the subtitles again.
@@ -117,7 +121,7 @@ index c9b797f..16c5a10 100644
          demux_nav_refresh(mpctx->demuxer);
  
      for (int n = 0; n < mpctx->num_tracks; n++) {
-@@ -283,6 +303,11 @@ void reset_playback_state(struct MPContext *mpctx)
+@@ -284,6 +305,11 @@ void reset_playback_state(struct MPContext *mpctx)
      update_core_idle_state(mpctx);
  }
  
@@ -129,7 +133,7 @@ index c9b797f..16c5a10 100644
  static double calculate_framestep_pts(MPContext *mpctx, double current_time,
                                        int step_frames)
  {
-@@ -293,6 +318,49 @@ static double calculate_framestep_pts(MPContext *mpctx, double current_time,
+@@ -294,6 +320,50 @@ static double calculate_framestep_pts(MPContext *mpctx, double current_time,
      return current_time + pts;
  }
  
@@ -146,7 +150,8 @@ index c9b797f..16c5a10 100644
 +    if (opts->hr_seek_continue <= 0 || opts->play_dir != 1 ||
 +        mpctx->play_dir != 1 || !vo_c || vo_c->is_coverart ||
 +        vo_c->is_sparse || mpctx->lavfi || mpctx->disc_nav ||
-+        mpctx->encode_lavc_ctx || mpctx->demuxer->ts_resets_possible)
++        mpctx->encode_lavc_ctx || mpctx->demuxer->ts_resets_possible ||
++        track_requires_android_dovi_fel(mpctx, vo_c->track))
 +        return false;
 +
 +    // The video decoder has to be still running.
@@ -179,7 +184,7 @@ index c9b797f..16c5a10 100644
  bool mp_seek(MPContext *mpctx, struct seek_params seek)
  {
      struct MPOpts *opts = mpctx->opts;
-@@ -342,6 +410,10 @@ bool mp_seek(MPContext *mpctx, struct seek_params seek)
+@@ -343,6 +413,10 @@ bool mp_seek(MPContext *mpctx, struct seek_params seek)
           (opts->hr_seek >= 0 && seek.type == MPSEEK_ABSOLUTE) ||
           (opts->hr_seek == 2 && (!mpctx->vo_chain || mpctx->vo_chain->is_sparse)));
  
@@ -190,7 +195,7 @@ index c9b797f..16c5a10 100644
      // Under certain circumstances, prefer SEEK_FACTOR.
      if (seek.type == MPSEEK_FACTOR && !hr_seek &&
          (mpctx->demuxer->ts_resets_possible || seek_pts == MP_NOPTS_VALUE))
-@@ -383,7 +455,7 @@ bool mp_seek(MPContext *mpctx, struct seek_params seek)
+@@ -384,7 +458,7 @@ bool mp_seek(MPContext *mpctx, struct seek_params seek)
      if (seek.flags & MPSEEK_FLAG_NAV)
          demux_flags |= SEEK_NAV;
  
@@ -199,7 +204,7 @@ index c9b797f..16c5a10 100644
          if (!mpctx->demuxer->seekable) {
              MP_ERR(mpctx, "Cannot seek in this stream.\n");
              MP_ERR(mpctx, "You can force it with '--force-seekable=yes'.\n");
-@@ -394,7 +466,7 @@ bool mp_seek(MPContext *mpctx, struct seek_params seek)
+@@ -395,7 +469,7 @@ bool mp_seek(MPContext *mpctx, struct seek_params seek)
      mpctx->play_dir = play_dir;
  
      // Seek external, extra files too:
@@ -208,7 +213,7 @@ index c9b797f..16c5a10 100644
          struct track *track = mpctx->tracks[t];
          if (track->selected && track->is_external && track->demuxer) {
              double main_new_pos = demux_pts;
-@@ -410,7 +482,7 @@ bool mp_seek(MPContext *mpctx, struct seek_params seek)
+@@ -411,7 +485,7 @@ bool mp_seek(MPContext *mpctx, struct seek_params seek)
      if (!(seek.flags & MPSEEK_FLAG_NOFLUSH))
          clear_audio_output_buffers(mpctx);
  
@@ -217,7 +222,7 @@ index c9b797f..16c5a10 100644
  
      demux_block_reading(mpctx->demuxer, false);
      for (int t = 0; t < mpctx->num_tracks; t++) {
-@@ -431,9 +503,10 @@ bool mp_seek(MPContext *mpctx, struct seek_params seek)
+@@ -432,9 +506,10 @@ bool mp_seek(MPContext *mpctx, struct seek_params seek)
          // allow decoder to drop frames before hrseek_pts
          bool hrseek_framedrop = !hr_seek_very_exact && opts->hr_seek_framedrop;
  
@@ -230,7 +235,7 @@ index c9b797f..16c5a10 100644
  
          for (int n = 0; n < mpctx->num_tracks; n++) {
              struct track *track = mpctx->tracks[n];
-@@ -519,10 +592,20 @@ void execute_queued_seek(struct MPContext *mpctx)
+@@ -520,10 +595,20 @@ void execute_queued_seek(struct MPContext *mpctx)
              mpctx->start_timestamp = -1e9;
          // If the user seeks continuously (keeps arrow key down) try to finish
          // showing a frame from one location before doing another seek (instead
@@ -255,10 +260,10 @@ index c9b797f..16c5a10 100644
              if (mpctx->video_status < STATUS_PLAYING)
                  return;
 diff --git a/player/video.c b/player/video.c
-index a30fa48..557ae15 100644
+index 777569eeb..422706faf 100644
 --- a/player/video.c
 +++ b/player/video.c
-@@ -1052,6 +1052,8 @@ static int video_output_image(struct MPContext *mpctx, bool *logical_eof)
+@@ -1125,6 +1125,8 @@ static int video_output_image(struct MPContext *mpctx, bool *logical_eof)
              return VD_ERROR;
          }
          if (img) {
